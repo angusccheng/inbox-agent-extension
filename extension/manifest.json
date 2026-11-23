@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Inbox Search",
+  "version": "1.0.0",
+  "description": "Search your Gmail in plain English with an AI agent (read-only).",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAk6Tm0iGWOq7VratNtL+2fkbLD3OvPZvWN+EB9g606fYNCyyngPsHbZphD21DSMpymJwiSvGf5Qj6uzrwE7/jUgfy3aSPeYHgIFRQZRnxvGnHeYb+l21SY2p9jDBEIqfBclFAd3rsCgd6La9sJmEqJz9YEwflcpNHZTf8Ks3ypzfxLC/ufzdVS++sBdLyRFrXf4EphFFvWYJXXtdA8NHQTuJ+XYkXEpzjtY7OeRIUsMtmG/hF17DVByTR4YT7hViwwUCNbtl903ROYnNh39dBcFxRNufoYnjqq/3guGcjwRoc3iNq3luf05SP0h6LAzheUm0odUYQna5jce+j2fdKQwIDAQAB",
+  "permissions": [
+    "sidePanel",
+    "identity",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://gmail.googleapis.com/*",
+    "https://generativelanguage.googleapis.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "action": {
+    "default_title": "Inbox Search"
+  },
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  }
+}

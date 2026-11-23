@@ -1,0 +1,21 @@
+{
+  "name": "inbox-search-extension",
+  "version": "1.0.0",
+  "description": "Chrome extension: search your Gmail in plain English with a LangChain.js agent",
+  "scripts": {
+    "build": "esbuild src/sidepanel.js --bundle --format=esm --platform=browser --target=chrome120 --outfile=extension/sidepanel.bundle.js --log-level=warning",
+    "watch": "esbuild src/sidepanel.js --bundle --format=esm --platform=browser --target=chrome120 --outfile=extension/sidepanel.bundle.js --watch"
+  },
+  "dependencies": {
+    "@langchain/core": "^1.5.0",
+    "@langchain/google-genai": "^2.3.7",
+    "@langchain/langgraph": "^1.7.5",
+    "langchain": "^1.6.7",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  },
+  "private": true,
+  "type": "module"
+}
