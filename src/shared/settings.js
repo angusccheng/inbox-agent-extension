@@ -10,6 +10,7 @@ export const DEFAULTS = {
   modelName: "gemini-3.5-flash-lite",
   clientId: BUILT_IN_CLIENT_ID,
   useSample: true,
+  jobsSheetUrl: "",
 };
 
 const KEYS = Object.keys(DEFAULTS);

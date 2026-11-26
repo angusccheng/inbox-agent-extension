@@ -6,18 +6,20 @@
 
 import ask from "./features/ask/index.js";
 import replies from "./features/replies/index.js";
+import jobs from "./features/jobs/index.js";
 import { loadSettings, saveSettings, BUILT_IN_CLIENT_ID } from "./shared/settings.js";
 import { getToken, signOut, redirectUrl } from "./shared/auth.js";
 import { ChromeStorageSaver } from "./shared/checkpointer.js";
 import { reportError, errorMessage } from "./shared/errors.js";
 
-const FEATURES = [ask, replies];
+const FEATURES = [ask, replies, jobs];
 
 const $ = (id) => document.getElementById(id);
 const els = {
   settings: $("settings"), settingsBtn: $("settingsBtn"), mode: $("mode"),
   geminiKey: $("geminiKey"), modelName: $("modelName"), clientId: $("clientId"),
-  useSample: $("useSample"), redirect: $("redirectUrl"), copyRedirect: $("copyRedirect"),
+  useSample: $("useSample"), jobsSheetUrl: $("jobsSheetUrl"),
+  redirect: $("redirectUrl"), copyRedirect: $("copyRedirect"),
   saveBtn: $("saveBtn"), signInBtn: $("signInBtn"), signOutBtn: $("signOutBtn"),
   status: $("status"), tabs: $("tabs"), features: $("features"),
 };
@@ -42,6 +44,7 @@ function fillSettingsForm(s) {
   els.clientId.value = s.clientId === BUILT_IN_CLIENT_ID ? "" : s.clientId;
   els.clientId.placeholder = "Built in (leave blank)";
   els.useSample.checked = s.useSample;
+  els.jobsSheetUrl.value = s.jobsSheetUrl;
   els.redirect.value = redirectUrl();
   els.mode.textContent = s.useSample ? "Sample inbox (fake emails)" : "Your Gmail";
 }
@@ -59,6 +62,7 @@ async function onSave() {
       modelName: els.modelName.value.trim(),
       clientId: els.clientId.value.trim(),
       useSample: els.useSample.checked,
+      jobsSheetUrl: els.jobsSheetUrl.value.trim(),
     });
     fillSettingsForm(app.settings);
     mounted.forEach((m) => m.hooks?.onSettingsChanged?.());

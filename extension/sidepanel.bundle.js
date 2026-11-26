@@ -87491,13 +87491,223 @@ var replies_default = {
   }
 };
 
+// src/features/jobs/extract.js
+var Extraction = object({
+  company: string2().describe("The hiring company's name, e.g. 'Anduril'."),
+  role: string2().describe("The job title as posted, e.g. 'Software Engineer, New Grad'.")
+});
+var PROMPT2 = `You read the text of a job posting page and pull out two things: the hiring
+company's name, and the job title exactly as posted. If either isn't clearly stated in the body,
+make your best guess from the page title or URL rather than leaving it empty.`;
+async function extractJob(model, { url: url2, title, text }) {
+  const extractor = model.withStructuredOutput(Extraction, { name: "job_extraction", method: "jsonSchema" });
+  const input2 = `URL: ${url2}
+Page title: ${title}
+
+${text || ""}`;
+  return extractor.invoke([
+    ["system", PROMPT2],
+    ["human", input2]
+  ]);
+}
+
+// src/features/jobs/sheet.js
+var API3 = "https://sheets.googleapis.com/v4/spreadsheets";
+function parseSheetUrl(url2) {
+  const idMatch = /\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/.exec(url2 || "");
+  if (!idMatch) {
+    throw new UserError("That doesn't look like a Google Sheets link. Open Settings and paste the tracker sheet's URL.");
+  }
+  const gidMatch = /[?&#]gid=(\d+)/.exec(url2);
+  return { spreadsheetId: idMatch[1], gid: gidMatch ? Number(gidMatch[1]) : 0 };
+}
+function quote(title) {
+  return `'${title.replace(/'/g, "''")}'`;
+}
+async function sheetInfo(settings, spreadsheetId, gid) {
+  const meta3 = await googleFetch(settings.clientId, `${API3}/${spreadsheetId}?fields=sheets.properties`, {});
+  const sheet = meta3.sheets.find((s) => s.properties.sheetId === gid) ?? meta3.sheets[0];
+  return { title: sheet.properties.title, sheetId: sheet.properties.sheetId };
+}
+async function loadTracker(settings) {
+  if (!settings.jobsSheetUrl) throw new UserError("Add your job tracker sheet's URL in Settings first.");
+  const { spreadsheetId, gid } = parseSheetUrl(settings.jobsSheetUrl);
+  const { title, sheetId } = await sheetInfo(settings, spreadsheetId, gid);
+  const range = `${quote(title)}!A1:Z`;
+  const { values = [] } = await googleFetch(settings.clientId, `${API3}/${spreadsheetId}/values/${encodeURIComponent(range)}`, {});
+  const [headers = [], ...rows] = values;
+  return { spreadsheetId, sheetId, title, headers, rows };
+}
+function findDuplicate({ headers, rows }, company, role) {
+  const nameCol = headers.findIndex((h) => /name|company/i.test(h));
+  const roleCol = headers.findIndex((h) => /role|title|position/i.test(h));
+  if (nameCol < 0 || roleCol < 0) return null;
+  const norm = (s) => (s ?? "").trim().toLowerCase();
+  const match = rows.find((r) => norm(r[nameCol]) === norm(company) && norm(r[roleCol]) === norm(role));
+  return match ? {} : null;
+}
+function buildRow(headers, { company, role, dateApplied }) {
+  return headers.map((h) => {
+    const key = h.trim().toLowerCase();
+    if (/name|company/.test(key)) return company;
+    if (/role|title|position/.test(key)) return role;
+    if (/date/.test(key)) return dateApplied;
+    return "";
+  });
+}
+async function appendRow({ spreadsheetId, title }, settings, row) {
+  const range = `${quote(title)}!A1`;
+  const res = await googleFetch(
+    settings.clientId,
+    `${API3}/${spreadsheetId}/values/${encodeURIComponent(range)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ values: [row] }) }
+  );
+  const rowMatch = /![A-Z]+(\d+)/.exec(res?.updates?.updatedRange ?? "");
+  return rowMatch ? Number(rowMatch[1]) - 1 : null;
+}
+var WAITING_COLOR = { red: 1, green: 0.8980392, blue: 0.6 };
+async function highlightStatus({ spreadsheetId, sheetId, headers }, settings, rowIndex) {
+  if (rowIndex == null) return;
+  const statusCol = headers.findIndex((h) => /status/i.test(h));
+  if (statusCol < 0) return;
+  await googleFetch(settings.clientId, `${API3}/${spreadsheetId}:batchUpdate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      requests: [
+        {
+          repeatCell: {
+            range: { sheetId, startRowIndex: rowIndex, endRowIndex: rowIndex + 1, startColumnIndex: statusCol, endColumnIndex: statusCol + 1 },
+            cell: { userEnteredFormat: { backgroundColor: WAITING_COLOR } },
+            fields: "userEnteredFormat.backgroundColor"
+          }
+        }
+      ]
+    })
+  });
+}
+function sheetLink(spreadsheetId) {
+  return `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit`;
+}
+function todayMDY() {
+  const d = /* @__PURE__ */ new Date();
+  return `${d.getMonth() + 1}/${d.getDate()}/${String(d.getFullYear()).slice(-2)}`;
+}
+
+// src/features/jobs/index.js
+var MAX_PAGE_CHARS = 6e3;
+var jobs_default = {
+  id: "jobs",
+  title: "Jobs",
+  mount(container, app2) {
+    container.classList.add("jobs");
+    container.append(
+      html(`<div class="toolbar">
+        <button type="button" class="read-btn primary">Add this job</button>
+        <span class="jobs-status"></span>
+      </div>`),
+      html(`<div class="jobs-body"></div>`)
+    );
+    const els2 = {
+      read: container.querySelector(".read-btn"),
+      status: container.querySelector(".jobs-status"),
+      body: container.querySelector(".jobs-body")
+    };
+    let running = false;
+    function setStatus2(text, isError3 = false) {
+      els2.status.textContent = text;
+      els2.status.classList.toggle("error", isError3);
+    }
+    function renderPreview(tracker, { company, role }, dup) {
+      els2.body.innerHTML = "";
+      const card = html(`<div class="job-card">
+        <label>Company <input class="company" type="text"></label>
+        <label>Role <input class="role" type="text"></label>
+        <div class="job-date"></div>
+        ${dup ? `<p class="dup-warning">You already have a row for this company and role.</p>` : ""}
+        <div class="row">
+          <button type="button" class="add-btn primary">${dup ? "Add anyway" : "Add to sheet"}</button>
+          <button type="button" class="cancel-btn secondary">Cancel</button>
+        </div>
+      </div>`);
+      card.querySelector(".company").value = company;
+      card.querySelector(".role").value = role;
+      card.querySelector(".job-date").textContent = `Date applied: ${todayMDY()}`;
+      card.querySelector(".cancel-btn").addEventListener("click", () => els2.body.innerHTML = "");
+      card.querySelector(".add-btn").addEventListener("click", async () => {
+        const addBtn = card.querySelector(".add-btn");
+        addBtn.disabled = true;
+        try {
+          const row = buildRow(tracker.headers, {
+            company: card.querySelector(".company").value.trim(),
+            role: card.querySelector(".role").value.trim(),
+            dateApplied: todayMDY()
+          });
+          const rowIndex = await appendRow(tracker, app2.settings, row);
+          await highlightStatus(tracker, app2.settings, rowIndex);
+          els2.body.innerHTML = `<p class="success">Added to your tracker. <a href="${sheetLink(tracker.spreadsheetId)}" target="_blank" rel="noopener">Open sheet</a></p>`;
+        } catch (err) {
+          reportError(err);
+          setStatus2(errorMessage(err), true);
+          addBtn.disabled = false;
+        }
+      });
+      els2.body.append(card);
+    }
+    async function readTab() {
+      if (running) return;
+      if (!app2.settings.geminiKey) {
+        setStatus2("Add your Gemini API key in Settings first.", true);
+        return;
+      }
+      if (!app2.settings.jobsSheetUrl) {
+        setStatus2("Add your job tracker sheet's URL in Settings first.", true);
+        return;
+      }
+      running = true;
+      els2.read.disabled = true;
+      els2.body.innerHTML = "";
+      try {
+        setStatus2("Reading this tab\u2026");
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (!tab?.id) throw new Error("No active tab.");
+        const [{ result }] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: () => ({ title: document.title, text: document.body?.innerText ?? "" })
+        });
+        setStatus2("Checking your tracker sheet\u2026");
+        const tracker = await loadTracker(app2.settings);
+        setStatus2("Asking Gemini\u2026");
+        const model = makeModel(app2.settings);
+        const job = await extractJob(model, {
+          url: tab.url,
+          title: result.title,
+          text: result.text.slice(0, MAX_PAGE_CHARS)
+        });
+        const dup = findDuplicate(tracker, job.company, job.role);
+        setStatus2("");
+        renderPreview(tracker, job, dup);
+      } catch (err) {
+        reportError(err);
+        setStatus2(errorMessage(err), true);
+      } finally {
+        running = false;
+        els2.read.disabled = false;
+      }
+    }
+    els2.read.addEventListener("click", readTab);
+    return {};
+  }
+};
+
 // src/shared/settings.js
 var BUILT_IN_CLIENT_ID = "629021325380-o8m2nj6kjtab9dj41obj87qqctt0p62f.apps.googleusercontent.com";
 var DEFAULTS = {
   geminiKey: "",
   modelName: "gemini-3.5-flash-lite",
   clientId: BUILT_IN_CLIENT_ID,
-  useSample: true
+  useSample: true,
+  jobsSheetUrl: ""
 };
 var KEYS = Object.keys(DEFAULTS);
 async function loadSettings() {
@@ -87609,7 +87819,7 @@ var ChromeStorageSaver = class extends MemorySaver {
 };
 
 // src/sidepanel.js
-var FEATURES = [ask_default, replies_default];
+var FEATURES = [ask_default, replies_default, jobs_default];
 var $ = (id) => document.getElementById(id);
 var els = {
   settings: $("settings"),
@@ -87619,6 +87829,7 @@ var els = {
   modelName: $("modelName"),
   clientId: $("clientId"),
   useSample: $("useSample"),
+  jobsSheetUrl: $("jobsSheetUrl"),
   redirect: $("redirectUrl"),
   copyRedirect: $("copyRedirect"),
   saveBtn: $("saveBtn"),
@@ -87644,6 +87855,7 @@ function fillSettingsForm(s) {
   els.clientId.value = s.clientId === BUILT_IN_CLIENT_ID ? "" : s.clientId;
   els.clientId.placeholder = "Built in (leave blank)";
   els.useSample.checked = s.useSample;
+  els.jobsSheetUrl.value = s.jobsSheetUrl;
   els.redirect.value = redirectUrl();
   els.mode.textContent = s.useSample ? "Sample inbox (fake emails)" : "Your Gmail";
 }
@@ -87658,7 +87870,8 @@ async function onSave() {
       geminiKey: els.geminiKey.value.trim(),
       modelName: els.modelName.value.trim(),
       clientId: els.clientId.value.trim(),
-      useSample: els.useSample.checked
+      useSample: els.useSample.checked,
+      jobsSheetUrl: els.jobsSheetUrl.value.trim()
     });
     fillSettingsForm(app.settings);
     mounted.forEach((m) => m.hooks?.onSettingsChanged?.());
