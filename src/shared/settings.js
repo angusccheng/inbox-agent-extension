@@ -11,6 +11,7 @@ export const DEFAULTS = {
   clientId: BUILT_IN_CLIENT_ID,
   useSample: true,
   jobsSheetUrl: "",
+  linkedinSchool: "",
 };
 
 const KEYS = Object.keys(DEFAULTS);

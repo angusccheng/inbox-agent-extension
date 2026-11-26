@@ -87594,6 +87594,66 @@ function todayMDY() {
   return `${d.getMonth() + 1}/${d.getDate()}/${String(d.getFullYear()).slice(-2)}`;
 }
 
+// src/features/jobs/alumni.js
+function schoolSlug(input2) {
+  const m = /linkedin\.com\/school\/([^/?#]+)/.exec(input2 || "");
+  return (m ? m[1] : input2 || "").trim();
+}
+function schoolName(slug) {
+  return slug.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+function waitForTabLoad(tabId) {
+  return new Promise((resolve) => {
+    function listener(id, info) {
+      if (id === tabId && info.status === "complete") {
+        chrome.tabs.onUpdated.removeListener(listener);
+        resolve();
+      }
+    }
+    chrome.tabs.onUpdated.addListener(listener);
+  });
+}
+async function navigateTab(tabId, url2) {
+  await chrome.tabs.update(tabId, { url: url2 });
+  await waitForTabLoad(tabId);
+  await new Promise((r) => setTimeout(r, 2e3));
+}
+function firstCompanySlug() {
+  const main = document.querySelector("main") || document.body;
+  const a = main.querySelector('a[href*="/company/"]');
+  const m = a && /\/company\/([^/?#]+)/.exec(a.href);
+  return m ? m[1] : null;
+}
+function fillEmployeeSearch(query) {
+  const main = document.querySelector("main") || document.body;
+  const input2 = Array.from(main.querySelectorAll('input[type="text"], input[type="search"]')).find(
+    (el) => el.offsetParent !== null
+  );
+  if (!input2) return false;
+  const setValue = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input2), "value").set;
+  input2.focus();
+  setValue.call(input2, query);
+  input2.dispatchEvent(new Event("input", { bubbles: true }));
+  return true;
+}
+async function openAlumniSearch(linkedinSchool, { company }) {
+  const slug = schoolSlug(linkedinSchool);
+  if (!slug) throw new UserError("Add your school's LinkedIn page in Settings first.");
+  const school = schoolName(slug);
+  const tab = await chrome.tabs.create({ url: "about:blank", active: true });
+  await navigateTab(tab.id, `https://www.linkedin.com/search/results/companies/?keywords=${encodeURIComponent(company)}`);
+  const [{ result: companySlug }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: firstCompanySlug });
+  if (!companySlug) throw new UserError(`Couldn't find "${company}" on LinkedIn.`);
+  await navigateTab(tab.id, `https://www.linkedin.com/company/${companySlug}/people/`);
+  const [{ result: filled }] = await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    func: fillEmployeeSearch,
+    args: [school]
+  });
+  if (!filled) throw new UserError("Couldn't find the employee search box on LinkedIn's People tab. Search it yourself from there.");
+  await chrome.windows.update((await chrome.tabs.get(tab.id)).windowId, { focused: true });
+}
+
 // src/features/jobs/index.js
 var MAX_PAGE_CHARS = 6e3;
 var jobs_default = {
@@ -87603,13 +87663,15 @@ var jobs_default = {
     container.classList.add("jobs");
     container.append(
       html(`<div class="toolbar">
-        <button type="button" class="read-btn primary">Add this job</button>
+        <button type="button" class="add-job-btn primary">Add this job</button>
+        <button type="button" class="alumni-btn">Find alumni</button>
         <span class="jobs-status"></span>
       </div>`),
       html(`<div class="jobs-body"></div>`)
     );
     const els2 = {
-      read: container.querySelector(".read-btn"),
+      addJob: container.querySelector(".add-job-btn"),
+      alumni: container.querySelector(".alumni-btn"),
       status: container.querySelector(".jobs-status"),
       body: container.querySelector(".jobs-body")
     };
@@ -87617,6 +87679,23 @@ var jobs_default = {
     function setStatus2(text, isError3 = false) {
       els2.status.textContent = text;
       els2.status.classList.toggle("error", isError3);
+    }
+    function setRunning(value) {
+      running = value;
+      els2.addJob.disabled = value;
+      els2.alumni.disabled = value;
+    }
+    async function extractCurrentJob() {
+      setStatus2("Reading this tab\u2026");
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab?.id) throw new Error("No active tab.");
+      const [{ result }] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: () => ({ title: document.title, text: document.body?.innerText ?? "" })
+      });
+      setStatus2("Asking Gemini\u2026");
+      const model = makeModel(app2.settings);
+      return extractJob(model, { url: tab.url, title: result.title, text: result.text.slice(0, MAX_PAGE_CHARS) });
     }
     function renderPreview(tracker, { company, role }, dup) {
       els2.body.innerHTML = "";
@@ -87654,36 +87733,16 @@ var jobs_default = {
       });
       els2.body.append(card);
     }
-    async function readTab() {
+    async function addThisJob() {
       if (running) return;
-      if (!app2.settings.geminiKey) {
-        setStatus2("Add your Gemini API key in Settings first.", true);
-        return;
-      }
-      if (!app2.settings.jobsSheetUrl) {
-        setStatus2("Add your job tracker sheet's URL in Settings first.", true);
-        return;
-      }
-      running = true;
-      els2.read.disabled = true;
+      if (!app2.settings.geminiKey) return setStatus2("Add your Gemini API key in Settings first.", true);
+      if (!app2.settings.jobsSheetUrl) return setStatus2("Add your job tracker sheet's URL in Settings first.", true);
+      setRunning(true);
       els2.body.innerHTML = "";
       try {
-        setStatus2("Reading this tab\u2026");
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-        if (!tab?.id) throw new Error("No active tab.");
-        const [{ result }] = await chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          func: () => ({ title: document.title, text: document.body?.innerText ?? "" })
-        });
+        const job = await extractCurrentJob();
         setStatus2("Checking your tracker sheet\u2026");
         const tracker = await loadTracker(app2.settings);
-        setStatus2("Asking Gemini\u2026");
-        const model = makeModel(app2.settings);
-        const job = await extractJob(model, {
-          url: tab.url,
-          title: result.title,
-          text: result.text.slice(0, MAX_PAGE_CHARS)
-        });
         const dup = findDuplicate(tracker, job.company, job.role);
         setStatus2("");
         renderPreview(tracker, job, dup);
@@ -87691,11 +87750,28 @@ var jobs_default = {
         reportError(err);
         setStatus2(errorMessage(err), true);
       } finally {
-        running = false;
-        els2.read.disabled = false;
+        setRunning(false);
       }
     }
-    els2.read.addEventListener("click", readTab);
+    async function onFindAlumni() {
+      if (running) return;
+      if (!app2.settings.geminiKey) return setStatus2("Add your Gemini API key in Settings first.", true);
+      if (!app2.settings.linkedinSchool) return setStatus2("Add your school's LinkedIn page in Settings first.", true);
+      setRunning(true);
+      try {
+        const job = await extractCurrentJob();
+        setStatus2("Opening LinkedIn\u2026");
+        await openAlumniSearch(app2.settings.linkedinSchool, job);
+        setStatus2("Press Enter in LinkedIn's search box to see alumni at this company.");
+      } catch (err) {
+        reportError(err);
+        setStatus2(errorMessage(err), true);
+      } finally {
+        setRunning(false);
+      }
+    }
+    els2.addJob.addEventListener("click", addThisJob);
+    els2.alumni.addEventListener("click", onFindAlumni);
     return {};
   }
 };
@@ -87707,7 +87783,8 @@ var DEFAULTS = {
   modelName: "gemini-3.5-flash-lite",
   clientId: BUILT_IN_CLIENT_ID,
   useSample: true,
-  jobsSheetUrl: ""
+  jobsSheetUrl: "",
+  linkedinSchool: ""
 };
 var KEYS = Object.keys(DEFAULTS);
 async function loadSettings() {
@@ -87830,6 +87907,7 @@ var els = {
   clientId: $("clientId"),
   useSample: $("useSample"),
   jobsSheetUrl: $("jobsSheetUrl"),
+  linkedinSchool: $("linkedinSchool"),
   redirect: $("redirectUrl"),
   copyRedirect: $("copyRedirect"),
   saveBtn: $("saveBtn"),
@@ -87856,6 +87934,7 @@ function fillSettingsForm(s) {
   els.clientId.placeholder = "Built in (leave blank)";
   els.useSample.checked = s.useSample;
   els.jobsSheetUrl.value = s.jobsSheetUrl;
+  els.linkedinSchool.value = s.linkedinSchool;
   els.redirect.value = redirectUrl();
   els.mode.textContent = s.useSample ? "Sample inbox (fake emails)" : "Your Gmail";
 }
@@ -87871,7 +87950,8 @@ async function onSave() {
       modelName: els.modelName.value.trim(),
       clientId: els.clientId.value.trim(),
       useSample: els.useSample.checked,
-      jobsSheetUrl: els.jobsSheetUrl.value.trim()
+      jobsSheetUrl: els.jobsSheetUrl.value.trim(),
+      linkedinSchool: els.linkedinSchool.value.trim()
     });
     fillSettingsForm(app.settings);
     mounted.forEach((m) => m.hooks?.onSettingsChanged?.());

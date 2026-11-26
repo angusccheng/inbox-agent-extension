@@ -1,8 +1,10 @@
-// The Jobs tab: read the job posting on the active tab, pull out company + role, and append
-// a row to your tracker sheet.
+// The Jobs tab: read the job posting on the active tab, then either
+// - pull out company + role and append a row to your tracker sheet, or
+// - open a LinkedIn alumni search for that company + role.
 
 import { extractJob } from "./extract.js";
 import { loadTracker, findDuplicate, buildRow, appendRow, highlightStatus, sheetLink, todayMDY } from "./sheet.js";
+import { openAlumniSearch } from "./alumni.js";
 import { makeModel } from "../../shared/model.js";
 import { reportError, errorMessage } from "../../shared/errors.js";
 import { html } from "../../shared/ui.js";
@@ -17,13 +19,15 @@ export default {
     container.classList.add("jobs");
     container.append(
       html(`<div class="toolbar">
-        <button type="button" class="read-btn primary">Add this job</button>
+        <button type="button" class="add-job-btn primary">Add this job</button>
+        <button type="button" class="alumni-btn">Find alumni</button>
         <span class="jobs-status"></span>
       </div>`),
       html(`<div class="jobs-body"></div>`)
     );
     const els = {
-      read: container.querySelector(".read-btn"),
+      addJob: container.querySelector(".add-job-btn"),
+      alumni: container.querySelector(".alumni-btn"),
       status: container.querySelector(".jobs-status"),
       body: container.querySelector(".jobs-body"),
     };
@@ -32,6 +36,27 @@ export default {
     function setStatus(text, isError = false) {
       els.status.textContent = text;
       els.status.classList.toggle("error", isError);
+    }
+
+    function setRunning(value) {
+      running = value;
+      els.addJob.disabled = value;
+      els.alumni.disabled = value;
+    }
+
+    /** Read the active tab's page text and ask Gemini for the company + role. */
+    async function extractCurrentJob() {
+      setStatus("Reading this tab…");
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab?.id) throw new Error("No active tab.");
+      const [{ result }] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: () => ({ title: document.title, text: document.body?.innerText ?? "" }),
+      });
+
+      setStatus("Asking Gemini…");
+      const model = makeModel(app.settings);
+      return extractJob(model, { url: tab.url, title: result.title, text: result.text.slice(0, MAX_PAGE_CHARS) });
     }
 
     function renderPreview(tracker, { company, role }, dup) {
@@ -71,39 +96,16 @@ export default {
       els.body.append(card);
     }
 
-    async function readTab() {
+    async function addThisJob() {
       if (running) return;
-      if (!app.settings.geminiKey) {
-        setStatus("Add your Gemini API key in Settings first.", true);
-        return;
-      }
-      if (!app.settings.jobsSheetUrl) {
-        setStatus("Add your job tracker sheet's URL in Settings first.", true);
-        return;
-      }
-      running = true;
-      els.read.disabled = true;
+      if (!app.settings.geminiKey) return setStatus("Add your Gemini API key in Settings first.", true);
+      if (!app.settings.jobsSheetUrl) return setStatus("Add your job tracker sheet's URL in Settings first.", true);
+      setRunning(true);
       els.body.innerHTML = "";
       try {
-        setStatus("Reading this tab…");
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-        if (!tab?.id) throw new Error("No active tab.");
-        const [{ result }] = await chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          func: () => ({ title: document.title, text: document.body?.innerText ?? "" }),
-        });
-
+        const job = await extractCurrentJob();
         setStatus("Checking your tracker sheet…");
         const tracker = await loadTracker(app.settings);
-
-        setStatus("Asking Gemini…");
-        const model = makeModel(app.settings);
-        const job = await extractJob(model, {
-          url: tab.url,
-          title: result.title,
-          text: result.text.slice(0, MAX_PAGE_CHARS),
-        });
-
         const dup = findDuplicate(tracker, job.company, job.role);
         setStatus("");
         renderPreview(tracker, job, dup);
@@ -111,12 +113,30 @@ export default {
         reportError(err);
         setStatus(errorMessage(err), true);
       } finally {
-        running = false;
-        els.read.disabled = false;
+        setRunning(false);
       }
     }
 
-    els.read.addEventListener("click", readTab);
+    async function onFindAlumni() {
+      if (running) return;
+      if (!app.settings.geminiKey) return setStatus("Add your Gemini API key in Settings first.", true);
+      if (!app.settings.linkedinSchool) return setStatus("Add your school's LinkedIn page in Settings first.", true);
+      setRunning(true);
+      try {
+        const job = await extractCurrentJob();
+        setStatus("Opening LinkedIn…");
+        await openAlumniSearch(app.settings.linkedinSchool, job);
+        setStatus("Press Enter in LinkedIn's search box to see alumni at this company.");
+      } catch (err) {
+        reportError(err);
+        setStatus(errorMessage(err), true);
+      } finally {
+        setRunning(false);
+      }
+    }
+
+    els.addJob.addEventListener("click", addThisJob);
+    els.alumni.addEventListener("click", onFindAlumni);
 
     return {};
   },

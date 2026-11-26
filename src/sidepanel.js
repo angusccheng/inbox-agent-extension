@@ -18,7 +18,7 @@ const $ = (id) => document.getElementById(id);
 const els = {
   settings: $("settings"), settingsBtn: $("settingsBtn"), mode: $("mode"),
   geminiKey: $("geminiKey"), modelName: $("modelName"), clientId: $("clientId"),
-  useSample: $("useSample"), jobsSheetUrl: $("jobsSheetUrl"),
+  useSample: $("useSample"), jobsSheetUrl: $("jobsSheetUrl"), linkedinSchool: $("linkedinSchool"),
   redirect: $("redirectUrl"), copyRedirect: $("copyRedirect"),
   saveBtn: $("saveBtn"), signInBtn: $("signInBtn"), signOutBtn: $("signOutBtn"),
   status: $("status"), tabs: $("tabs"), features: $("features"),
@@ -45,6 +45,7 @@ function fillSettingsForm(s) {
   els.clientId.placeholder = "Built in (leave blank)";
   els.useSample.checked = s.useSample;
   els.jobsSheetUrl.value = s.jobsSheetUrl;
+  els.linkedinSchool.value = s.linkedinSchool;
   els.redirect.value = redirectUrl();
   els.mode.textContent = s.useSample ? "Sample inbox (fake emails)" : "Your Gmail";
 }
@@ -63,6 +64,7 @@ async function onSave() {
       clientId: els.clientId.value.trim(),
       useSample: els.useSample.checked,
       jobsSheetUrl: els.jobsSheetUrl.value.trim(),
+      linkedinSchool: els.linkedinSchool.value.trim(),
     });
     fillSettingsForm(app.settings);
     mounted.forEach((m) => m.hooks?.onSettingsChanged?.());

@@ -6,7 +6,8 @@
     modelName: "gemini-3.5-flash-lite",
     clientId: BUILT_IN_CLIENT_ID,
     useSample: true,
-    jobsSheetUrl: ""
+    jobsSheetUrl: "",
+    linkedinSchool: ""
   };
   var KEYS = Object.keys(DEFAULTS);
   async function loadSettings() {
