@@ -4183,15 +4183,15 @@ var init_parseUtil = __esm({
           message: issueData.message
         };
       }
-      let errorMessage = "";
+      let errorMessage2 = "";
       const maps = errorMaps.filter((m) => !!m).slice().reverse();
       for (const map2 of maps) {
-        errorMessage = map2(fullIssue, { data, defaultError: errorMessage }).message;
+        errorMessage2 = map2(fullIssue, { data, defaultError: errorMessage2 }).message;
       }
       return {
         ...issueData,
         path: fullPath,
-        message: errorMessage
+        message: errorMessage2
       };
     };
     EMPTY_PATH = [];
@@ -10599,8 +10599,8 @@ var init_async_caller = __esm({
           async onFailedAttempt({ error: error62 }) {
             if (typeof error62 !== "object" || error62 == null)
               throw error62;
-            const errorMessage = "message" in error62 && typeof error62.message === "string" ? error62.message : void 0;
-            if (errorMessage?.startsWith("Cancel") || errorMessage?.startsWith("TimeoutError") || errorMessage?.startsWith("AbortError")) {
+            const errorMessage2 = "message" in error62 && typeof error62.message === "string" ? error62.message : void 0;
+            if (errorMessage2?.startsWith("Cancel") || errorMessage2?.startsWith("TimeoutError") || errorMessage2?.startsWith("AbortError")) {
               throw error62;
             }
             if ("name" in error62 && error62.name === "TimeoutError") {
@@ -11549,8 +11549,8 @@ function encodeUTF8(str) {
   return (encodeUTF8_ ?? (encoder4 = new globalThis.TextEncoder(), encodeUTF8_ = encoder4.encode.bind(encoder4)))(str);
 }
 function decodeUTF8(bytes) {
-  let decoder;
-  return (decodeUTF8_ ?? (decoder = new globalThis.TextDecoder(), decodeUTF8_ = decoder.decode.bind(decoder)))(bytes);
+  let decoder2;
+  return (decodeUTF8_ ?? (decoder2 = new globalThis.TextDecoder(), decodeUTF8_ = decoder2.decode.bind(decoder2)))(bytes);
 }
 var encodeUTF8_, decodeUTF8_;
 var init_bytes = __esm({
@@ -20999,11 +20999,11 @@ Context: ${context2}`);
       /** @deprecated Use `client.threads.listTraces()` instead. See https://docs.langchain.com/langsmith/smithdb-sdk-migration-threads#threads-list-traces for the migration guide. Will be removed after Jan 31, 2027. */
       async *readThread(props) {
         warnOnce("readThread() is deprecated and will be removed after Jan 31, 2027. Use client.threads.listTraces() instead. See https://docs.langchain.com/langsmith/smithdb-sdk-migration-threads#threads-list-traces for the migration guide.", { type: "DeprecationWarning", code: "LANGSMITH_DEPRECATED_READ_THREAD" });
-        const { threadId: threadId2, projectId, projectName, isRoot = true, limit: limit2, filter: userFilter, order = "asc" } = props;
+        const { threadId, projectId, projectName, isRoot = true, limit: limit2, filter: userFilter, order = "asc" } = props;
         if (!projectId && !projectName) {
           throw new Error("threadId requires projectId or projectName");
         }
-        const threadFilter = `eq(thread_id, ${JSON.stringify(threadId2)})`;
+        const threadFilter = `eq(thread_id, ${JSON.stringify(threadId)})`;
         const combinedFilter = userFilter ? `and(${threadFilter}, ${userFilter})` : threadFilter;
         yield* this._listRuns({
           projectId: projectId ?? void 0,
@@ -21075,7 +21075,7 @@ Context: ${context2}`);
           }
         }
         const result = [];
-        for (const [threadId2, runs] of threadsMap.entries()) {
+        for (const [threadId, runs] of threadsMap.entries()) {
           runs.sort((a, b) => {
             const aRun = a;
             const bRun = b;
@@ -21092,7 +21092,7 @@ Context: ${context2}`);
           const minStart = sortedTimes.length ? sortedTimes[0] : "";
           const maxStart = sortedTimes.length ? sortedTimes[sortedTimes.length - 1] : "";
           result.push({
-            thread_id: threadId2,
+            thread_id: threadId,
             runs,
             count: runs.length,
             filter: "",
@@ -23079,14 +23079,14 @@ Message: ${Array.isArray(result.detail) ? result.detail.join("\n") : "Unspecifie
         return response.json();
       }
       async _currentTenantIsOwner(owner) {
-        const settings2 = await this._getSettings();
-        return owner == "-" || settings2.tenant_handle === owner;
+        const settings = await this._getSettings();
+        return owner == "-" || settings.tenant_handle === owner;
       }
       async _ownerConflictError(action, owner) {
-        const settings2 = await this._getSettings();
+        const settings = await this._getSettings();
         return new Error(`Cannot ${action} for another tenant.
 
-      Current tenant: ${settings2.tenant_handle}
+      Current tenant: ${settings.tenant_handle}
 
       Requested tenant: ${owner}`);
       }
@@ -23152,11 +23152,11 @@ Message: ${Array.isArray(result.detail) ? result.detail.join("\n") : "Unspecifie
             return `${this.getHostUrl()}/hub/${owner}/${promptName}`;
           }
         } else {
-          const settings2 = await this._getSettings();
+          const settings = await this._getSettings();
           if (commitHash !== "latest") {
-            return `${this.getHostUrl()}/prompts/${promptName}/${commitHash.substring(0, 8)}?organizationId=${settings2.id}`;
+            return `${this.getHostUrl()}/prompts/${promptName}/${commitHash.substring(0, 8)}?organizationId=${settings.id}`;
           } else {
-            return `${this.getHostUrl()}/prompts/${promptName}?organizationId=${settings2.id}`;
+            return `${this.getHostUrl()}/prompts/${promptName}?organizationId=${settings.id}`;
           }
         }
       }
@@ -23345,8 +23345,8 @@ Message: ${Array.isArray(result.detail) ? result.detail.join("\n") : "Unspecifie
        * ```
        */
       async createPrompt(promptIdentifier, options) {
-        const settings2 = await this._getSettings();
-        if (options?.isPublic && !settings2.tenant_handle) {
+        const settings = await this._getSettings();
+        if (options?.isPublic && !settings.tenant_handle) {
           throw new Error(`Cannot create a public prompt without first
 
         creating a LangChain Hub handle.
@@ -23930,8 +23930,8 @@ Message: ${Array.isArray(result.detail) ? result.detail.join("\n") : "Unspecifie
         });
         const data = await response.json();
         const commitHash = data.commit.commit_hash;
-        const settings2 = await this._getSettings();
-        const query = new URLSearchParams({ organizationId: settings2.id });
+        const settings = await this._getSettings();
+        const query = new URLSearchParams({ organizationId: settings.id });
         return `${this.getHostUrl()}/context/${name}/${commitHash.slice(0, 8)}?${query.toString()}`;
       }
       async _deleteDirectory(identifier) {
@@ -47975,16 +47975,16 @@ var init_any = __esm({
 });
 
 // node_modules/@langchain/core/dist/utils/zod-to-json-schema/errorMessages.js
-function addErrorMessage(res, key, errorMessage, refs) {
+function addErrorMessage(res, key, errorMessage2, refs) {
   if (!refs?.errorMessages) return;
-  if (errorMessage) res.errorMessage = {
+  if (errorMessage2) res.errorMessage = {
     ...res.errorMessage,
-    [key]: errorMessage
+    [key]: errorMessage2
   };
 }
-function setResponseValueAndErrors(res, key, value, errorMessage, refs) {
+function setResponseValueAndErrors(res, key, value, errorMessage2, refs) {
   res[key] = value;
-  addErrorMessage(res, key, errorMessage, refs);
+  addErrorMessage(res, key, errorMessage2, refs);
 }
 var init_errorMessages = __esm({
   "node_modules/@langchain/core/dist/utils/zod-to-json-schema/errorMessages.js"() {
@@ -66389,7 +66389,7 @@ function getLines(onLine) {
 }
 function getMessages(onMessage, onId, onRetry) {
   let message = newMessage();
-  const decoder = new TextDecoder();
+  const decoder2 = new TextDecoder();
   return function onLine(line, fieldLength, flush) {
     if (flush) {
       if (!isEmpty(message)) {
@@ -66402,9 +66402,9 @@ function getMessages(onMessage, onId, onRetry) {
       onMessage?.(message);
       message = newMessage();
     } else if (fieldLength > 0) {
-      const field = decoder.decode(line.subarray(0, fieldLength));
+      const field = decoder2.decode(line.subarray(0, fieldLength));
       const valueOffset = fieldLength + (line[fieldLength + 1] === 32 ? 2 : 1);
-      const value = decoder.decode(line.subarray(valueOffset));
+      const value = decoder2.decode(line.subarray(valueOffset));
       switch (field) {
         case "data":
           message.data = message.data ? message.data + "\n" + value : value;
@@ -68525,17 +68525,17 @@ function assertSafeStorageKey(field, value, options = {}) {
   if (!allowEmpty && value === "") throw new Error(`Invalid configurable value for key "${field}": empty string is not permitted as an in-memory storage key.`);
   if (POLLUTION_KEYS.has(value)) throw new Error(`Invalid configurable value for key "${field}": value "${value}" is reserved (would mutate Object.prototype). This guard protects MemorySaver from prototype pollution.`);
 }
-function _generateKey(threadId2, checkpointNamespace, checkpointId) {
+function _generateKey(threadId, checkpointNamespace, checkpointId) {
   return JSON.stringify([
-    threadId2,
+    threadId,
     checkpointNamespace,
     checkpointId
   ]);
 }
 function _parseKey(key) {
-  const [threadId2, checkpointNamespace, checkpointId] = JSON.parse(key);
+  const [threadId, checkpointNamespace, checkpointId] = JSON.parse(key);
   return {
-    threadId: threadId2,
+    threadId,
     checkpointNamespace,
     checkpointId
   };
@@ -68557,9 +68557,9 @@ var init_memory2 = __esm({
         super(serde);
       }
       /** @internal */
-      async _migratePendingSends(mutableCheckpoint, threadId2, checkpointNs, parentCheckpointId) {
+      async _migratePendingSends(mutableCheckpoint, threadId, checkpointNs, parentCheckpointId) {
         const deseriablizableCheckpoint = mutableCheckpoint;
-        const parentKey = _generateKey(threadId2, checkpointNs, parentCheckpointId);
+        const parentKey = _generateKey(threadId, checkpointNs, parentCheckpointId);
         const pendingSends = await Promise.all(Object.values(this.writes[parentKey] ?? {}).filter(([_taskId, channel]) => channel === TASKS2).map(async ([_taskId, _channel, writes]) => await this.serde.loadsTyped("json", writes)));
         deseriablizableCheckpoint.channel_values ??= {};
         deseriablizableCheckpoint.channel_values[TASKS2] = pendingSends;
@@ -68574,8 +68574,8 @@ var init_memory2 = __esm({
       *
       * @internal
       */
-      _orderedWrites(threadId2, checkpointNs, checkpointId) {
-        const stored = threadId2 === void 0 ? void 0 : this.writes[_generateKey(threadId2, checkpointNs, checkpointId)];
+      _orderedWrites(threadId, checkpointNs, checkpointId) {
+        const stored = threadId === void 0 ? void 0 : this.writes[_generateKey(threadId, checkpointNs, checkpointId)];
         if (stored === void 0) return [];
         const keyed = Object.entries(stored).map(([keyStr, record2]) => {
           const comma = keyStr.lastIndexOf(",");
@@ -68664,9 +68664,9 @@ var init_memory2 = __esm({
         const threadIds = config2.configurable?.thread_id ? [config2.configurable?.thread_id] : Object.keys(this.storage);
         const configCheckpointNamespace = config2.configurable?.checkpoint_ns;
         const configCheckpointId = config2.configurable?.checkpoint_id;
-        for (const threadId2 of threadIds) for (const checkpointNamespace of Object.keys(this.storage[threadId2] ?? {})) {
+        for (const threadId of threadIds) for (const checkpointNamespace of Object.keys(this.storage[threadId] ?? {})) {
           if (configCheckpointNamespace !== void 0 && checkpointNamespace !== configCheckpointNamespace) continue;
-          const checkpoints = this.storage[threadId2]?.[checkpointNamespace] ?? {};
+          const checkpoints = this.storage[threadId]?.[checkpointNamespace] ?? {};
           const sortedCheckpoints = Object.keys(checkpoints).sort().reverse().map((id) => [id, checkpoints[id]]);
           for (const [checkpointId, [checkpoint, metadataStr, parentCheckpointId]] of sortedCheckpoints) {
             if (configCheckpointId && checkpointId !== configCheckpointId) continue;
@@ -68677,12 +68677,12 @@ var init_memory2 = __esm({
               if (limit2 <= 0) break;
               limit2 -= 1;
             }
-            const pendingWrites = await this._deserializeOrderedWrites(this._orderedWrites(threadId2, checkpointNamespace, checkpointId));
+            const pendingWrites = await this._deserializeOrderedWrites(this._orderedWrites(threadId, checkpointNamespace, checkpointId));
             const deserializedCheckpoint = await this.serde.loadsTyped("json", checkpoint);
-            if (deserializedCheckpoint.v < 4 && parentCheckpointId !== void 0) await this._migratePendingSends(deserializedCheckpoint, threadId2, checkpointNamespace, parentCheckpointId);
+            if (deserializedCheckpoint.v < 4 && parentCheckpointId !== void 0) await this._migratePendingSends(deserializedCheckpoint, threadId, checkpointNamespace, parentCheckpointId);
             const checkpointTuple = {
               config: { configurable: {
-                thread_id: threadId2,
+                thread_id: threadId,
                 checkpoint_ns: checkpointNamespace,
                 checkpoint_id: checkpointId
               } },
@@ -68691,7 +68691,7 @@ var init_memory2 = __esm({
               pendingWrites
             };
             if (parentCheckpointId !== void 0) checkpointTuple.parentConfig = { configurable: {
-              thread_id: threadId2,
+              thread_id: threadId,
               checkpoint_ns: checkpointNamespace,
               checkpoint_id: parentCheckpointId
             } };
@@ -68701,37 +68701,37 @@ var init_memory2 = __esm({
       }
       async put(config2, checkpoint, metadata) {
         const preparedCheckpoint = copyCheckpoint(checkpoint);
-        const threadId2 = config2.configurable?.thread_id;
+        const threadId = config2.configurable?.thread_id;
         const checkpointNamespace = config2.configurable?.checkpoint_ns ?? "";
-        if (threadId2 === void 0) throw new Error('Failed to put checkpoint. The passed RunnableConfig is missing a required "thread_id" field in its "configurable" property. When using a checkpointer, you must pass a "thread_id" so the checkpointer knows which conversation thread to persist state for. Example: graph.stream(input, { configurable: { thread_id: "my-thread-id" } })');
-        assertSafeStorageKey("thread_id", threadId2);
+        if (threadId === void 0) throw new Error('Failed to put checkpoint. The passed RunnableConfig is missing a required "thread_id" field in its "configurable" property. When using a checkpointer, you must pass a "thread_id" so the checkpointer knows which conversation thread to persist state for. Example: graph.stream(input, { configurable: { thread_id: "my-thread-id" } })');
+        assertSafeStorageKey("thread_id", threadId);
         assertSafeStorageKey("checkpoint_ns", checkpointNamespace, { allowEmpty: true });
         assertSafeStorageKey("checkpoint_id", checkpoint.id);
-        if (!this.storage[threadId2]) this.storage[threadId2] = /* @__PURE__ */ Object.create(null);
-        if (!this.storage[threadId2][checkpointNamespace]) this.storage[threadId2][checkpointNamespace] = /* @__PURE__ */ Object.create(null);
+        if (!this.storage[threadId]) this.storage[threadId] = /* @__PURE__ */ Object.create(null);
+        if (!this.storage[threadId][checkpointNamespace]) this.storage[threadId][checkpointNamespace] = /* @__PURE__ */ Object.create(null);
         const [[, serializedCheckpoint], [, serializedMetadata]] = await Promise.all([this.serde.dumpsTyped(preparedCheckpoint), this.serde.dumpsTyped(metadata)]);
-        this.storage[threadId2][checkpointNamespace][checkpoint.id] = [
+        this.storage[threadId][checkpointNamespace][checkpoint.id] = [
           serializedCheckpoint,
           serializedMetadata,
           config2.configurable?.checkpoint_id
         ];
         return { configurable: {
-          thread_id: threadId2,
+          thread_id: threadId,
           checkpoint_ns: checkpointNamespace,
           checkpoint_id: checkpoint.id
         } };
       }
       async putWrites(config2, writes, taskId, taskPath) {
-        const threadId2 = config2.configurable?.thread_id;
+        const threadId = config2.configurable?.thread_id;
         const checkpointNamespace = config2.configurable?.checkpoint_ns;
         const checkpointId = config2.configurable?.checkpoint_id;
-        if (threadId2 === void 0) throw new Error('Failed to put writes. The passed RunnableConfig is missing a required "thread_id" field in its "configurable" property. When using a checkpointer, you must pass a "thread_id" so the checkpointer knows which conversation thread to persist state for. Example: graph.stream(input, { configurable: { thread_id: "my-thread-id" } })');
+        if (threadId === void 0) throw new Error('Failed to put writes. The passed RunnableConfig is missing a required "thread_id" field in its "configurable" property. When using a checkpointer, you must pass a "thread_id" so the checkpointer knows which conversation thread to persist state for. Example: graph.stream(input, { configurable: { thread_id: "my-thread-id" } })');
         if (checkpointId === void 0) throw new Error(`Failed to put writes. The passed RunnableConfig is missing a required "checkpoint_id" field in its "configurable" property.`);
-        assertSafeStorageKey("thread_id", threadId2);
+        assertSafeStorageKey("thread_id", threadId);
         assertSafeStorageKey("checkpoint_ns", checkpointNamespace, { allowEmpty: true });
         assertSafeStorageKey("checkpoint_id", checkpointId);
         assertSafeStorageKey("task_id", taskId);
-        const outerKey = _generateKey(threadId2, checkpointNamespace, checkpointId);
+        const outerKey = _generateKey(threadId, checkpointNamespace, checkpointId);
         const outerWrites_ = this.writes[outerKey];
         if (this.writes[outerKey] === void 0) this.writes[outerKey] = /* @__PURE__ */ Object.create(null);
         await Promise.all(writes.map(async ([channel, value], idx) => {
@@ -68747,10 +68747,10 @@ var init_memory2 = __esm({
           ];
         }));
       }
-      async deleteThread(threadId2) {
-        assertSafeStorageKey("thread_id", threadId2);
-        delete this.storage[threadId2];
-        for (const key of Object.keys(this.writes)) if (_parseKey(key).threadId === threadId2) delete this.writes[key];
+      async deleteThread(threadId) {
+        assertSafeStorageKey("thread_id", threadId);
+        delete this.storage[threadId];
+        for (const key of Object.keys(this.writes)) if (_parseKey(key).threadId === threadId) delete this.writes[key];
       }
       /**
       * Override: walk the parent chain ONCE for all requested channels using
@@ -68772,11 +68772,11 @@ var init_memory2 = __esm({
       async getDeltaChannelHistory(options) {
         const { config: config2, channels } = options;
         if (channels.length === 0) return {};
-        const threadId2 = config2.configurable?.thread_id;
+        const threadId = config2.configurable?.thread_id;
         const checkpointNs = config2.configurable?.checkpoint_ns ?? "";
-        if (threadId2 !== void 0) assertSafeStorageKey("thread_id", threadId2);
+        if (threadId !== void 0) assertSafeStorageKey("thread_id", threadId);
         assertSafeStorageKey("checkpoint_ns", checkpointNs, { allowEmpty: true });
-        const nsStorage = this.storage[threadId2]?.[checkpointNs] ?? {};
+        const nsStorage = this.storage[threadId]?.[checkpointNs] ?? {};
         const checkpointId = getCheckpointId(config2) || Object.keys(nsStorage).sort().reverse()[0];
         const chain = [];
         let current = (checkpointId ? nsStorage[checkpointId] : void 0)?.[2];
@@ -68802,7 +68802,7 @@ var init_memory2 = __esm({
               terminatedHere.add(ch);
             }
           }
-          const stepWrites = this._orderedWrites(threadId2, checkpointNs, cpId);
+          const stepWrites = this._orderedWrites(threadId, checkpointNs, cpId);
           for (let i = stepWrites.length - 1; i >= 0; i -= 1) {
             const [tid, ch, serialized] = stepWrites[i][2];
             if (!remaining.has(ch)) continue;
@@ -71640,13 +71640,13 @@ function createLifecycleTransformer(options = {}) {
     fail(err) {
       if (finalized) return;
       finalized = true;
-      const errorMessage = serializeError(err);
+      const errorMessage2 = serializeError(err);
       for (const rec of namespaces.values()) {
         if (rec.namespace.length === 0) continue;
         if (rec.status !== "started") continue;
         emit(rec.namespace, "failed");
       }
-      emit([], "failed", { error: errorMessage });
+      emit([], "failed", { error: errorMessage2 });
       log.fail(err);
     }
   };
@@ -80688,8 +80688,8 @@ var ToolInvocationError = class extends Error {
 var MiddlewareError = class MiddlewareError2 extends Error {
   "~brand" = "MiddlewareError";
   constructor(error62, middlewareName) {
-    const errorMessage = error62 instanceof Error ? error62.message : String(error62);
-    super(errorMessage);
+    const errorMessage2 = error62 instanceof Error ? error62.message : String(error62);
+    super(errorMessage2);
     this.name = error62 instanceof Error ? error62.name : `${middlewareName[0].toUpperCase() + middlewareName.slice(1)}Error`;
     if (error62 instanceof Error) this.cause = error62;
   }
@@ -81157,6 +81157,28 @@ function createSubagentTransformer(scope = []) {
         subagentsLog.fail(err);
       }
     };
+  };
+}
+
+// node_modules/langchain/dist/agents/middleware/types.js
+var MIDDLEWARE_BRAND = /* @__PURE__ */ Symbol.for("AgentMiddleware");
+
+// node_modules/langchain/dist/agents/middleware.js
+function createMiddleware(config2) {
+  return {
+    [MIDDLEWARE_BRAND]: true,
+    name: config2.name,
+    stateSchema: config2.stateSchema,
+    contextSchema: config2.contextSchema,
+    wrapToolCall: config2.wrapToolCall,
+    wrapModelCall: config2.wrapModelCall,
+    beforeAgent: config2.beforeAgent,
+    beforeModel: config2.beforeModel,
+    afterModel: config2.afterModel,
+    afterAgent: config2.afterAgent,
+    tools: config2.tools,
+    streamTransformers: config2.streamTransformers,
+    tracePolicy: config2.tracePolicy
   };
 }
 
@@ -83731,8 +83753,222 @@ init_stores();
 init_documents();
 init_testing();
 
-// src/agent.js
-init_web();
+// src/shared/errors.js
+var UserError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "UserError";
+  }
+};
+function findUserError(err) {
+  for (let e = err, depth = 0; e && depth < 10; e = e.cause, depth++) {
+    if (e instanceof UserError) return e;
+  }
+  return null;
+}
+function reportError(err) {
+  if (!findUserError(err)) console.error(err);
+}
+function errorMessage(err) {
+  if (err?.name === "TimeoutError" || err?.name === "AbortError") {
+    return "Gemini took too long to answer. Try a lighter model in Settings, or a different network.";
+  }
+  const userError = findUserError(err);
+  return userError ? userError.message : `Something went wrong: ${err?.message ?? err}`;
+}
+
+// src/features/ask/agent.js
+var SYSTEM_PROMPT = `You are an email search assistant with read-only access to the user's inbox.
+Today's date is {today}.
+
+How to search well:
+- Translate the question into Gmail search syntax: from:, to:, subject:, after:YYYY/MM/DD,
+  before:YYYY/MM/DD, newer_than:7d, older_than:1y, has:attachment, filename:pdf, is:unread,
+  "exact phrase", OR, and -word to exclude.
+- Think about how the email would actually be worded. "My flight" might be an "itinerary",
+  "boarding pass", "confirmation", or come from an airline's name. "What do I owe" might be an
+  "invoice", "statement", "payment due", or "bill".
+- Try several searches with different wording before concluding something doesn't exist.
+  Start fairly broad, then narrow down. If a search returns nothing, loosen it.
+- Search results only show short snippets. Open the relevant emails with read_email before
+  stating specifics like amounts, dates, addresses, or tracking numbers.
+- Answer concisely. For each email you rely on, mention the sender, subject, and date.
+  If you couldn't find something, say what you searched for.
+- You cannot send, delete, or change any email.`;
+var MAX_BODY_CHARS = 6e3;
+function formatSummary(m) {
+  return [
+    `id: ${m.id}`,
+    `from: ${m.from}`,
+    `subject: ${m.subject}`,
+    `date: ${m.date}`,
+    `snippet: ${m.snippet}`
+  ].join("\n");
+}
+function buildTools(backend) {
+  const searchEmails = tool$1(
+    async ({ query, max_results }) => {
+      const n3 = Math.max(1, Math.min(max_results ?? 10, 25));
+      const results = await backend.search(query, n3);
+      if (results.length === 0) return `No emails matched: ${query}`;
+      return results.map(formatSummary).join("\n\n");
+    },
+    {
+      name: "search_emails",
+      description: "Search the inbox using Gmail search syntax. Returns id, sender, subject, date and a short snippet for each matching email, newest first.",
+      schema: object({
+        query: string2().describe("Gmail search query, e.g. 'from:amazon newer_than:30d' or 'invoice has:attachment'"),
+        max_results: number2().int().optional().describe("How many emails to return (1-25, default 10)")
+      })
+    }
+  );
+  const readEmail = tool$1(
+    async ({ message_id }) => {
+      const m = await backend.read(message_id);
+      if (!m) return `No email with id ${message_id}`;
+      let body = m.body || "";
+      if (body.length > MAX_BODY_CHARS) body = body.slice(0, MAX_BODY_CHARS) + "\n...[truncated]";
+      const attachments = m.attachments?.length ? m.attachments.join(", ") : "none";
+      return `from: ${m.from}
+to: ${m.to}
+subject: ${m.subject}
+date: ${m.date}
+attachments: ${attachments}
+
+${body}`;
+    },
+    {
+      name: "read_email",
+      description: "Read the full text of one email, using an id from search_emails results.",
+      schema: object({
+        message_id: string2().describe("The id of the email, from search_emails results")
+      })
+    }
+  );
+  return [searchEmails, readEmail];
+}
+var surfaceSetupErrors = createMiddleware({
+  name: "SurfaceSetupErrors",
+  wrapToolCall: async (request, handler) => {
+    try {
+      return await handler(request);
+    } catch (err) {
+      if (findUserError(err)) throw err;
+      return new ToolMessage({
+        content: `Error: ${err?.message ?? err}`,
+        tool_call_id: request.toolCall.id,
+        name: request.toolCall.name,
+        status: "error"
+      });
+    }
+  }
+});
+function makeAgent({ inbox, model, checkpointer }) {
+  return createAgent({
+    model,
+    tools: buildTools(inbox),
+    systemPrompt: SYSTEM_PROMPT.replace("{today}", (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)),
+    checkpointer,
+    middleware: [surfaceSetupErrors]
+  });
+}
+function describeToolCall(call3) {
+  const args = Object.entries(call3.args || {}).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(", ");
+  return `${call3.name}(${args})`;
+}
+var typeOf = (msg) => msg.type ?? msg._getType?.();
+function messageText(msg) {
+  if (typeof msg.text === "string") return msg.text;
+  if (typeof msg.content === "string") return msg.content;
+  if (Array.isArray(msg.content)) {
+    return msg.content.filter((p) => p.type === "text").map((p) => p.text).join("");
+  }
+  return "";
+}
+async function ask(agent, question, { threadId, onToolCall, signal }) {
+  const stream = await agent.stream(
+    { messages: [{ role: "user", content: question }] },
+    { configurable: { thread_id: threadId }, streamMode: "updates", signal }
+  );
+  let answer = "";
+  for await (const update of stream) {
+    for (const nodeOutput of Object.values(update)) {
+      for (const msg of nodeOutput?.messages ?? []) {
+        const calls = msg.tool_calls ?? [];
+        if (calls.length) calls.forEach((c) => onToolCall?.(describeToolCall(c)));
+        else if (typeOf(msg) === "ai") answer = messageText(msg) || answer;
+      }
+    }
+  }
+  return answer || "(No answer came back. Try rephrasing your question.)";
+}
+async function loadTurns(agent, threadId) {
+  const state = await agent.getState({ configurable: { thread_id: threadId } });
+  const turns = [];
+  let steps = [];
+  for (const msg of state?.values?.messages ?? []) {
+    const type = typeOf(msg);
+    if (type === "human") {
+      turns.push({ role: "user", text: messageText(msg) });
+      steps = [];
+    } else if (type === "ai") {
+      const calls = msg.tool_calls ?? [];
+      if (calls.length) steps.push(...calls.map(describeToolCall));
+      else {
+        turns.push({ role: "assistant", text: messageText(msg), steps });
+        steps = [];
+      }
+    }
+  }
+  return turns;
+}
+
+// src/features/ask/history.js
+var INDEX_KEY = "askChats";
+var LAST_KEY = "askLastChatId";
+var MAX_CHATS = 50;
+async function listChats() {
+  return (await chrome.storage.local.get(INDEX_KEY))[INDEX_KEY] ?? [];
+}
+async function writeIndex(chats) {
+  await chrome.storage.local.set({ [INDEX_KEY]: chats });
+}
+async function getLastChatId() {
+  return (await chrome.storage.local.get(LAST_KEY))[LAST_KEY] ?? null;
+}
+async function setLastChatId(id) {
+  await chrome.storage.local.set({ [LAST_KEY]: id });
+}
+async function touchChat(id, firstQuestion) {
+  const chats = await listChats();
+  const existing = chats.find((c) => c.id === id);
+  const rest = chats.filter((c) => c.id !== id);
+  const title = existing?.title ?? shorten(firstQuestion);
+  const updated = [{ id, title, updatedAt: Date.now() }, ...rest];
+  const dropped = updated.slice(MAX_CHATS).map((c) => c.id);
+  await writeIndex(updated.slice(0, MAX_CHATS));
+  return dropped;
+}
+async function removeChat(id) {
+  await writeIndex((await listChats()).filter((c) => c.id !== id));
+  if (await getLastChatId() === id) await chrome.storage.local.remove(LAST_KEY);
+}
+async function removeAllChats() {
+  const ids = (await listChats()).map((c) => c.id);
+  await chrome.storage.local.remove([INDEX_KEY, LAST_KEY]);
+  return ids;
+}
+function shorten(text) {
+  const t = (text || "New chat").replace(/\s+/g, " ").trim();
+  return t.length > 60 ? t.slice(0, 57) + "\u2026" : t;
+}
+function friendlyDate(ms) {
+  const d = new Date(ms), now = /* @__PURE__ */ new Date();
+  const days = Math.round((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5);
+  if (days === 0) return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (days === 1) return "Yesterday";
+  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+}
 
 // node_modules/@google/generative-ai/dist/index.mjs
 var SchemaType;
@@ -86291,119 +86527,13 @@ init_env4();
 init_embeddings();
 init_chunk_array();
 
-// src/agent.js
-var SYSTEM_PROMPT = `You are an email search assistant with read-only access to the user's inbox.
-Today's date is {today}.
-
-How to search well:
-- Translate the question into Gmail search syntax: from:, to:, subject:, after:YYYY/MM/DD,
-  before:YYYY/MM/DD, newer_than:7d, older_than:1y, has:attachment, filename:pdf, is:unread,
-  "exact phrase", OR, and -word to exclude.
-- Think about how the email would actually be worded. "My flight" might be an "itinerary",
-  "boarding pass", "confirmation", or come from an airline's name. "What do I owe" might be an
-  "invoice", "statement", "payment due", or "bill".
-- Try several searches with different wording before concluding something doesn't exist.
-  Start fairly broad, then narrow down. If a search returns nothing, loosen it.
-- Search results only show short snippets. Open the relevant emails with read_email before
-  stating specifics like amounts, dates, addresses, or tracking numbers.
-- Answer concisely. For each email you rely on, mention the sender, subject, and date.
-  If you couldn't find something, say what you searched for.
-- You cannot send, delete, or change any email.`;
-var MAX_BODY_CHARS = 6e3;
-function formatSummary(m) {
-  return [
-    `id: ${m.id}`,
-    `from: ${m.from}`,
-    `subject: ${m.subject}`,
-    `date: ${m.date}`,
-    `snippet: ${m.snippet}`
-  ].join("\n");
-}
-function buildTools(backend) {
-  const searchEmails = tool$1(
-    async ({ query, max_results }) => {
-      const n3 = Math.max(1, Math.min(max_results ?? 10, 25));
-      const results = await backend.search(query, n3);
-      if (results.length === 0) return `No emails matched: ${query}`;
-      return results.map(formatSummary).join("\n\n");
-    },
-    {
-      name: "search_emails",
-      description: "Search the inbox using Gmail search syntax. Returns id, sender, subject, date and a short snippet for each matching email, newest first.",
-      schema: object({
-        query: string2().describe("Gmail search query, e.g. 'from:amazon newer_than:30d' or 'invoice has:attachment'"),
-        max_results: number2().int().optional().describe("How many emails to return (1-25, default 10)")
-      })
-    }
-  );
-  const readEmail = tool$1(
-    async ({ message_id }) => {
-      const m = await backend.read(message_id);
-      if (!m) return `No email with id ${message_id}`;
-      let body = m.body || "";
-      if (body.length > MAX_BODY_CHARS) body = body.slice(0, MAX_BODY_CHARS) + "\n...[truncated]";
-      const attachments = m.attachments?.length ? m.attachments.join(", ") : "none";
-      return `from: ${m.from}
-to: ${m.to}
-subject: ${m.subject}
-date: ${m.date}
-attachments: ${attachments}
-
-${body}`;
-    },
-    {
-      name: "read_email",
-      description: "Read the full text of one email, using an id from search_emails results.",
-      schema: object({
-        message_id: string2().describe("The id of the email, from search_emails results")
-      })
-    }
-  );
-  return [searchEmails, readEmail];
-}
-function makeAgent({ backend, apiKey, modelName, model }) {
-  const llm = model ?? new ChatGoogleGenerativeAI({ model: modelName, apiKey, maxRetries: 2 });
-  return createAgent({
-    model: llm,
-    tools: buildTools(backend),
-    systemPrompt: SYSTEM_PROMPT.replace("{today}", (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)),
-    checkpointer: new MemorySaver()
-    // remembers the conversation, so follow-ups work
-  });
-}
-function describeToolCall(call3) {
-  const args = Object.entries(call3.args || {}).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(", ");
-  return `${call3.name}(${args})`;
-}
-function messageText(msg) {
-  if (typeof msg.text === "string") return msg.text;
-  if (typeof msg.content === "string") return msg.content;
-  if (Array.isArray(msg.content)) {
-    return msg.content.filter((p) => p.type === "text").map((p) => p.text).join("");
-  }
-  return "";
-}
-async function ask(agent2, question, { threadId: threadId2, onToolCall, signal }) {
-  const stream = await agent2.stream(
-    { messages: [{ role: "user", content: question }] },
-    { configurable: { thread_id: threadId2 }, streamMode: "updates", signal }
-  );
-  let answer = "";
-  for await (const update of stream) {
-    for (const nodeOutput of Object.values(update)) {
-      for (const msg of nodeOutput?.messages ?? []) {
-        const calls = msg.tool_calls ?? [];
-        if (calls.length) calls.forEach((c) => onToolCall?.(describeToolCall(c)));
-        else if (msg.type === "ai" || msg._getType?.() === "ai") answer = messageText(msg) || answer;
-      }
-    }
-  }
-  return answer || "(No answer came back. Try rephrasing your question.)";
-}
-
-// src/gmail.js
-var SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
-var API = "https://gmail.googleapis.com/gmail/v1/users/me";
+// src/shared/auth.js
+var SCOPES = [
+  "https://www.googleapis.com/auth/gmail.readonly",
+  "https://www.googleapis.com/auth/spreadsheets",
+  "https://www.googleapis.com/auth/calendar.events"
+];
+var SCOPE_STRING = SCOPES.join(" ");
 function redirectUrl() {
   return chrome.identity.getRedirectURL();
 }
@@ -86413,45 +86543,80 @@ async function launchSignIn(clientId, interactive) {
     client_id: clientId,
     response_type: "token",
     redirect_uri: redirectUrl(),
-    scope: SCOPE
+    scope: SCOPE_STRING
   }).toString();
-  const result = await chrome.identity.launchWebAuthFlow({ url: url2.href, interactive });
+  let result;
+  try {
+    result = await chrome.identity.launchWebAuthFlow({ url: url2.href, interactive });
+  } catch (e) {
+    if (interactive) throw new UserError(`Google sign-in didn't finish: ${e.message}`);
+    throw e;
+  }
   const params = new URLSearchParams(new URL(result).hash.slice(1));
-  if (params.get("error")) throw new Error(`Google sign-in failed: ${params.get("error")}`);
+  if (params.get("error")) throw new UserError(`Google sign-in failed: ${params.get("error")}`);
   const token = params.get("access_token");
-  if (!token) throw new Error("Google sign-in didn't return an access token.");
+  if (!token) throw new UserError("Google sign-in didn't return an access token.");
   const expires = Date.now() + Number(params.get("expires_in") || 3600) * 1e3;
-  await chrome.storage.session.set({ gmailToken: { token, expires } });
+  await chrome.storage.session.set({ googleToken: { token, expires, scopes: SCOPE_STRING } });
   return token;
 }
-async function getToken({ clientId, interactive = true }) {
-  const { gmailToken } = await chrome.storage.session.get("gmailToken");
-  if (gmailToken && gmailToken.expires > Date.now() + 6e4) return gmailToken.token;
-  if (!clientId) throw new Error("Add your Google client ID in Settings first.");
-  try {
-    return await launchSignIn(clientId, false);
-  } catch (e) {
-    if (!interactive) throw e;
-    return await launchSignIn(clientId, true);
+async function getToken({ clientId, interactive = true, force = false }) {
+  if (!force) {
+    const { googleToken } = await chrome.storage.session.get("googleToken");
+    if (googleToken && googleToken.scopes === SCOPE_STRING && googleToken.expires > Date.now() + 6e4) {
+      return googleToken.token;
+    }
+    try {
+      return await launchSignIn(clientId, false);
+    } catch (e) {
+      if (!interactive) throw new UserError("Not signed in to Google. Open Settings and click Save.");
+    }
   }
+  return launchSignIn(clientId, true);
 }
 async function signOut() {
-  await chrome.storage.session.remove("gmailToken");
+  await chrome.storage.session.remove("googleToken");
 }
+var API_NAMES = {
+  "gmail.googleapis.com": "Gmail API",
+  "sheets.googleapis.com": "Google Sheets API",
+  "www.googleapis.com": "Google Calendar API"
+};
+async function googleFetch(clientId, url2, options = {}) {
+  const token = await getToken({ clientId });
+  const res = await fetch(url2, {
+    ...options,
+    headers: { ...options.headers || {}, Authorization: `Bearer ${token}` }
+  });
+  if (res.status === 401) {
+    await signOut();
+    throw new UserError("Your Google sign-in expired. Try again, and sign in when Google asks.");
+  }
+  if (!res.ok) {
+    const text = await res.text();
+    if (res.status === 403 && /SERVICE_DISABLED|has not been used|is disabled/i.test(text)) {
+      const api = API_NAMES[new URL(url2).host] ?? "this Google API";
+      throw new UserError(`Turn on the ${api} in Google Cloud (APIs & Services \u2192 Library), then try again.`);
+    }
+    throw new Error(`Google API error ${res.status}: ${text.slice(0, 300)}`);
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+// src/shared/gmail.js
+var API = "https://gmail.googleapis.com/gmail/v1/users/me";
 function decodeBase64Url(data) {
   const b64 = data.replace(/-/g, "+").replace(/_/g, "/");
   const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
   return new TextDecoder("utf-8").decode(bytes);
 }
-function htmlToText(html) {
-  const doc = new DOMParser().parseFromString(html, "text/html");
+function htmlToText(html2) {
+  const doc = new DOMParser().parseFromString(html2, "text/html");
   doc.querySelectorAll("script, style").forEach((el) => el.remove());
   return (doc.body?.innerText || doc.body?.textContent || "").replace(/\n\s*\n+/g, "\n\n").trim();
 }
 function decodeHtmlEntities(s) {
-  const t = document.createElement("textarea");
-  t.innerHTML = s;
-  return t.value;
+  return new DOMParser().parseFromString(s, "text/html").documentElement.textContent ?? s;
 }
 function headersOf(msg) {
   const out = {};
@@ -86474,29 +86639,19 @@ var GmailBackend = class {
   constructor({ clientId }) {
     this.clientId = clientId;
   }
-  async #get(path3, params = {}) {
-    const token = await getToken({ clientId: this.clientId });
+  #get(path3, params = {}) {
     const url2 = new URL(API + path3);
     for (const [k, v] of Object.entries(params)) {
       (Array.isArray(v) ? v : [v]).forEach((x) => url2.searchParams.append(k, x));
     }
-    const res = await fetch(url2, { headers: { Authorization: `Bearer ${token}` } });
-    if (res.status === 401) {
-      await signOut();
-      throw new Error("Your Gmail sign-in expired. Click Sign in and try again.");
-    }
-    if (!res.ok) throw new Error(`Gmail API error ${res.status}: ${await res.text()}`);
-    return res.json();
+    return googleFetch(this.clientId, url2.href);
   }
   async search(query, maxResults) {
     const list = await this.#get("/messages", { q: query, maxResults });
     const refs = list.messages ?? [];
     const msgs = await Promise.all(
       refs.map(
-        (r) => this.#get(`/messages/${r.id}`, {
-          format: "metadata",
-          metadataHeaders: ["From", "To", "Subject", "Date"]
-        })
+        (r) => this.#get(`/messages/${r.id}`, { format: "metadata", metadataHeaders: ["From", "To", "Subject", "Date"] })
       )
     );
     return msgs.map((msg) => {
@@ -86524,7 +86679,7 @@ var GmailBackend = class {
   }
 };
 
-// src/sample.js
+// src/shared/sample-inbox.js
 var ME = "you@example.com";
 function daysAgo(n3) {
   const d = /* @__PURE__ */ new Date();
@@ -86745,18 +86900,411 @@ var SampleBackend = class {
   }
 };
 
-// src/sidepanel.js
-var DEFAULT_MODEL = "gemini-3.5-flash-lite";
+// src/shared/model.js
+function makeModel(settings) {
+  return new ChatGoogleGenerativeAI({
+    model: settings.modelName,
+    // A placeholder keeps the model constructible before a key is added
+    // (e.g. to show saved chats); any real request then fails with a clear error.
+    apiKey: settings.geminiKey || "missing-key",
+    maxRetries: 2
+  });
+}
+function makeInbox(settings) {
+  return settings.useSample ? new SampleBackend() : new GmailBackend({ clientId: settings.clientId });
+}
+
+// src/shared/ui.js
+function escapeHtml2(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+function renderMarkdown(text) {
+  const inline = (s) => escapeHtml2(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*\s][^*]*?)\*/g, "$1<em>$2</em>").replace(/`([^`]+)`/g, "<code>$1</code>");
+  let html2 = "", inList = false;
+  for (const line of String(text).split("\n")) {
+    const bullet = /^\s*[*-]\s+(.*)/.exec(line);
+    if (bullet) {
+      if (!inList) {
+        html2 += "<ul>";
+        inList = true;
+      }
+      html2 += `<li>${inline(bullet[1])}</li>`;
+    } else {
+      if (inList) {
+        html2 += "</ul>";
+        inList = false;
+      }
+      if (line.trim()) html2 += `<p>${inline(line)}</p>`;
+    }
+  }
+  if (inList) html2 += "</ul>";
+  return html2;
+}
+function html(markup) {
+  const t = document.createElement("template");
+  t.innerHTML = markup.trim();
+  return t.content.firstElementChild;
+}
+
+// src/features/ask/index.js
 var TIMEOUT_MS = 12e4;
+var ask_default = {
+  id: "ask",
+  title: "Ask",
+  mount(container, app2) {
+    container.classList.add("ask");
+    container.append(
+      html(`<div class="toolbar">
+        <button type="button" class="history-btn" title="Past chats">\u{1F558} History</button>
+        <span class="chat-title"></span>
+        <button type="button" class="new-btn" title="Start a new chat">+ New</button>
+      </div>`),
+      html(`<div class="history" hidden>
+        <ul class="history-list"></ul>
+        <div class="history-footer"><button type="button" class="clear-btn secondary">Clear all chats</button></div>
+      </div>`),
+      html(`<div class="chat"></div>`),
+      html(`<form class="ask-form">
+        <textarea rows="2" placeholder="Ask about your inbox\u2026"></textarea>
+        <button type="submit" class="primary">Ask</button>
+      </form>`)
+    );
+    const $2 = (sel) => container.querySelector(sel);
+    const els2 = {
+      chat: $2(".chat"),
+      form: $2(".ask-form"),
+      question: $2("textarea"),
+      askBtn: $2(".ask-form button"),
+      historyBtn: $2(".history-btn"),
+      newBtn: $2(".new-btn"),
+      title: $2(".chat-title"),
+      history: $2(".history"),
+      historyList: $2(".history-list"),
+      clearBtn: $2(".clear-btn")
+    };
+    let agent = null;
+    let chatId = null;
+    let busy = false;
+    const getAgent = () => agent ??= makeAgent({ inbox: makeInbox(app2.settings), model: makeModel(app2.settings), checkpointer: app2.checkpointer });
+    function showWelcome() {
+      els2.chat.innerHTML = "";
+      els2.chat.append(
+        html(
+          app2.settings.geminiKey ? `<div class="welcome">Ask about your inbox. Try: <em>When's my flight?</em> \xB7 <em>What bills are due soon?</em> \xB7 <em>Anything from work I haven't read?</em></div>` : `<div class="welcome">Open <strong>Settings</strong> (\u2699) and add your Gemini API key to get started.</div>`
+        )
+      );
+    }
+    function addBubble(role) {
+      els2.chat.querySelector(".welcome")?.remove();
+      const div = html(`<div class="msg ${role}"></div>`);
+      els2.chat.append(div);
+      return div;
+    }
+    function stepsList(steps, open2 = false) {
+      const d = html(`<details class="steps"${open2 ? " open" : ""}><summary></summary><ul></ul></details>`);
+      for (const s of steps) d.querySelector("ul").append(Object.assign(document.createElement("li"), { textContent: s }));
+      d.querySelector("summary").textContent = `${steps.length} searches`;
+      return d;
+    }
+    function renderTurns(turns) {
+      els2.chat.innerHTML = "";
+      for (const t of turns) {
+        const bubble = addBubble(t.role);
+        if (t.role === "user") bubble.textContent = t.text;
+        else {
+          if (t.steps?.length) bubble.append(stepsList(t.steps));
+          bubble.append(Object.assign(html(`<div class="answer"></div>`), { innerHTML: renderMarkdown(t.text) }));
+        }
+      }
+      if (!turns.length) showWelcome();
+      scrollDown();
+    }
+    const scrollDown = () => els2.chat.scrollTop = els2.chat.scrollHeight;
+    async function setTitle() {
+      const chat = chatId && (await listChats()).find((c) => c.id === chatId);
+      els2.title.textContent = chat ? chat.title : "New chat";
+    }
+    async function openChat(id) {
+      chatId = id;
+      await setLastChatId(id);
+      hideHistory();
+      try {
+        renderTurns(await loadTurns(getAgent(), id));
+      } catch (err) {
+        reportError(err);
+        els2.chat.innerHTML = `<p class="error">Couldn't load this chat: ${escapeHtml2(errorMessage(err))}</p>`;
+      }
+      await setTitle();
+    }
+    async function newChat() {
+      chatId = null;
+      await setLastChatId(null);
+      hideHistory();
+      showWelcome();
+      await setTitle();
+      els2.question.focus();
+    }
+    async function showHistory() {
+      const chats = await listChats();
+      els2.historyList.innerHTML = "";
+      if (!chats.length) els2.historyList.append(html(`<li class="empty">No saved chats yet.</li>`));
+      for (const c of chats) {
+        const li = html(`<li class="history-item${c.id === chatId ? " current" : ""}">
+          <button type="button" class="open"><span class="t"></span><span class="d"></span></button>
+          <button type="button" class="delete" title="Delete this chat">\u2715</button>
+        </li>`);
+        li.querySelector(".t").textContent = c.title;
+        li.querySelector(".d").textContent = friendlyDate(c.updatedAt);
+        li.querySelector(".open").addEventListener("click", () => openChat(c.id));
+        li.querySelector(".delete").addEventListener("click", async () => {
+          await deleteChats([c.id]);
+          await removeChat(c.id);
+          if (c.id === chatId) {
+            chatId = null;
+            showWelcome();
+            await setTitle();
+          }
+          showHistory();
+        });
+        els2.historyList.append(li);
+      }
+      els2.clearBtn.hidden = !chats.length;
+      els2.history.hidden = false;
+      els2.chat.hidden = true;
+      els2.historyBtn.classList.add("active");
+    }
+    function hideHistory() {
+      els2.history.hidden = true;
+      els2.chat.hidden = false;
+      els2.historyBtn.classList.remove("active");
+    }
+    async function deleteChats(ids) {
+      for (const id of ids) await app2.checkpointer.deleteThread(id);
+    }
+    async function onAsk(event) {
+      event.preventDefault();
+      const question = els2.question.value.trim();
+      if (!question || busy) return;
+      if (!app2.settings.geminiKey) {
+        app2.openSettings("Add your Gemini API key first.", true);
+        return;
+      }
+      hideHistory();
+      busy = true;
+      els2.question.value = "";
+      els2.askBtn.disabled = true;
+      const isNew = !chatId;
+      if (isNew) chatId = crypto.randomUUID();
+      addBubble("user").textContent = question;
+      const reply = addBubble("assistant");
+      const steps = html(`<details class="steps"><summary>Searching\u2026</summary><ul></ul></details>`);
+      const answer = html(`<div class="answer"></div>`);
+      reply.append(steps, answer);
+      scrollDown();
+      let count = 0;
+      try {
+        if (!app2.settings.useSample) await getToken({ clientId: app2.settings.clientId });
+        const text = await ask(getAgent(), question, {
+          threadId: chatId,
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+          onToolCall: (desc) => {
+            count += 1;
+            steps.querySelector("ul").append(Object.assign(document.createElement("li"), { textContent: desc }));
+            steps.querySelector("summary").textContent = `Searching\u2026 (${count} steps)`;
+            scrollDown();
+          }
+        });
+        answer.innerHTML = renderMarkdown(text);
+      } catch (err) {
+        reportError(err);
+        answer.innerHTML = `<p class="error">${escapeHtml2(errorMessage(err))}</p>`;
+      } finally {
+        steps.querySelector("summary").textContent = count ? `${count} searches` : "No searches";
+        if (!count) steps.remove();
+        const started = (await getAgent().getState({ configurable: { thread_id: chatId } }))?.values?.messages?.length;
+        if (started) {
+          await deleteChats(await touchChat(chatId, question));
+          await setLastChatId(chatId);
+        } else if (isNew) {
+          chatId = null;
+        }
+        await setTitle();
+        busy = false;
+        els2.askBtn.disabled = false;
+        els2.question.focus();
+        scrollDown();
+      }
+    }
+    els2.form.addEventListener("submit", onAsk);
+    els2.question.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        els2.form.requestSubmit();
+      }
+    });
+    els2.newBtn.addEventListener("click", newChat);
+    els2.historyBtn.addEventListener("click", () => els2.history.hidden ? showHistory() : hideHistory());
+    let clearArmed = null;
+    els2.clearBtn.addEventListener("click", async () => {
+      if (!clearArmed) {
+        els2.clearBtn.textContent = "Click again to delete all chats";
+        els2.clearBtn.classList.add("danger");
+        clearArmed = setTimeout(() => {
+          clearArmed = null;
+          els2.clearBtn.textContent = "Clear all chats";
+          els2.clearBtn.classList.remove("danger");
+        }, 4e3);
+        return;
+      }
+      clearTimeout(clearArmed);
+      clearArmed = null;
+      els2.clearBtn.textContent = "Clear all chats";
+      els2.clearBtn.classList.remove("danger");
+      await deleteChats(await removeAllChats());
+      await newChat();
+    });
+    (async () => {
+      const last = await getLastChatId();
+      const exists = last && (await listChats()).some((c) => c.id === last);
+      if (exists) await openChat(last);
+      else await newChat();
+    })();
+    return {
+      onSettingsChanged() {
+        agent = null;
+        if (!chatId) showWelcome();
+      },
+      onShow() {
+        els2.question.focus();
+      }
+    };
+  }
+};
+
+// src/shared/settings.js
+var BUILT_IN_CLIENT_ID = "629021325380-o8m2nj6kjtab9dj41obj87qqctt0p62f.apps.googleusercontent.com";
+var DEFAULTS = {
+  geminiKey: "",
+  modelName: "gemini-3.5-flash-lite",
+  clientId: BUILT_IN_CLIENT_ID,
+  useSample: true
+};
+var KEYS = Object.keys(DEFAULTS);
+async function loadSettings() {
+  const saved = await chrome.storage.local.get(KEYS);
+  const s = { ...DEFAULTS };
+  for (const k of KEYS) {
+    if (saved[k] !== void 0 && saved[k] !== "") s[k] = saved[k];
+  }
+  return s;
+}
+async function saveSettings(settings) {
+  const clean = {};
+  for (const k of KEYS) clean[k] = settings[k];
+  await chrome.storage.local.set(clean);
+  return loadSettings();
+}
+
+// src/shared/checkpointer.js
+init_web();
+var PREFIX = "lgthread:";
+var decoder = new TextDecoder();
+var toText = (v) => v instanceof Uint8Array ? decoder.decode(v) : v;
+function nullProto(obj) {
+  return Object.assign(/* @__PURE__ */ Object.create(null), obj);
+}
+var ChromeStorageSaver = class extends MemorySaver {
+  #loading = /* @__PURE__ */ new Map();
+  // thread id → promise that resolves once it's loaded
+  #saving = Promise.resolve();
+  #ensureLoaded(threadId) {
+    if (!threadId) return Promise.resolve();
+    if (!this.#loading.has(threadId)) this.#loading.set(threadId, this.#load(threadId));
+    return this.#loading.get(threadId);
+  }
+  async #load(threadId) {
+    const key = PREFIX + threadId;
+    const saved = (await chrome.storage.local.get(key))[key];
+    if (!saved) return;
+    const namespaces = /* @__PURE__ */ Object.create(null);
+    for (const [ns3, checkpoints] of Object.entries(saved.storage ?? {})) namespaces[ns3] = nullProto(checkpoints);
+    this.storage[threadId] = namespaces;
+    for (const [k, v] of Object.entries(saved.writes ?? {})) this.writes[k] = nullProto(v);
+  }
+  // LangGraph saves a checkpoint after every step, and each one holds the whole
+  // conversation so far. Only the newest is needed to continue a chat, so older ones
+  // (and their pending writes) are dropped. This keeps a chat around 10x smaller.
+  #prune(threadId) {
+    const keep = {};
+    for (const [ns3, checkpoints] of Object.entries(this.storage[threadId] ?? {})) {
+      const ids = Object.keys(checkpoints).sort();
+      keep[ns3] = ids.at(-1);
+      for (const id of ids.slice(0, -1)) delete checkpoints[id];
+    }
+    for (const k of Object.keys(this.writes)) {
+      const [tid, ns3, checkpointId] = JSON.parse(k);
+      if (tid === threadId && keep[ns3 ?? ""] !== checkpointId) delete this.writes[k];
+    }
+  }
+  #persist(threadId) {
+    this.#prune(threadId);
+    const storage = {};
+    for (const [ns3, checkpoints] of Object.entries(this.storage[threadId] ?? {})) {
+      storage[ns3] = {};
+      for (const [id, [cp, meta3, parent]] of Object.entries(checkpoints)) {
+        storage[ns3][id] = [toText(cp), toText(meta3), parent];
+      }
+    }
+    const writes = {};
+    for (const [k, records] of Object.entries(this.writes)) {
+      if (JSON.parse(k)[0] !== threadId) continue;
+      writes[k] = {};
+      for (const [inner, [taskId, channel, value, path3]] of Object.entries(records)) {
+        writes[k][inner] = [taskId, channel, toText(value), path3];
+      }
+    }
+    this.#saving = this.#saving.then(() => chrome.storage.local.set({ [PREFIX + threadId]: { storage, writes } }));
+    return this.#saving;
+  }
+  async getTuple(config2) {
+    await this.#ensureLoaded(config2.configurable?.thread_id);
+    return super.getTuple(config2);
+  }
+  async *list(config2, options) {
+    await this.#ensureLoaded(config2.configurable?.thread_id);
+    yield* super.list(config2, options);
+  }
+  async getDeltaChannelHistory(options) {
+    await this.#ensureLoaded(options?.config?.configurable?.thread_id);
+    return super.getDeltaChannelHistory(options);
+  }
+  async put(config2, checkpoint, metadata, newVersions) {
+    const threadId = config2.configurable?.thread_id;
+    await this.#ensureLoaded(threadId);
+    const result = await super.put(config2, checkpoint, metadata, newVersions);
+    await this.#persist(threadId);
+    return result;
+  }
+  async putWrites(config2, writes, taskId, taskPath) {
+    const threadId = config2.configurable?.thread_id;
+    await this.#ensureLoaded(threadId);
+    await super.putWrites(config2, writes, taskId, taskPath);
+    await this.#persist(threadId);
+  }
+  async deleteThread(threadId) {
+    await super.deleteThread(threadId);
+    this.#loading.delete(threadId);
+    await chrome.storage.local.remove(PREFIX + threadId);
+  }
+};
+
+// src/sidepanel.js
+var FEATURES = [ask_default];
 var $ = (id) => document.getElementById(id);
 var els = {
-  chat: $("chat"),
-  form: $("askForm"),
-  question: $("question"),
-  askBtn: $("askBtn"),
   settings: $("settings"),
   settingsBtn: $("settingsBtn"),
-  newChatBtn: $("newChatBtn"),
+  mode: $("mode"),
   geminiKey: $("geminiKey"),
   modelName: $("modelName"),
   clientId: $("clientId"),
@@ -86767,172 +87315,113 @@ var els = {
   signInBtn: $("signInBtn"),
   signOutBtn: $("signOutBtn"),
   status: $("status"),
-  mode: $("mode")
+  tabs: $("tabs"),
+  features: $("features")
 };
-var settings = {};
-var agent = null;
-var threadId = crypto.randomUUID();
-async function loadSettings() {
-  settings = await chrome.storage.local.get(["geminiKey", "modelName", "clientId", "useSample"]);
-  settings.modelName ||= DEFAULT_MODEL;
-  settings.useSample ??= true;
-  els.geminiKey.value = settings.geminiKey ?? "";
-  els.modelName.value = settings.modelName;
-  els.clientId.value = settings.clientId ?? "";
-  els.useSample.checked = settings.useSample;
+var app = {
+  settings: null,
+  checkpointer: new ChromeStorageSaver(),
+  // saved conversations for any LangGraph agent or graph
+  openSettings(message, isError3 = false) {
+    els.settings.hidden = false;
+    if (message) setStatus(message, isError3);
+  }
+};
+var mounted = [];
+function fillSettingsForm(s) {
+  els.geminiKey.value = s.geminiKey;
+  els.modelName.value = s.modelName;
+  els.clientId.value = s.clientId === BUILT_IN_CLIENT_ID ? "" : s.clientId;
+  els.clientId.placeholder = "Built in (leave blank)";
+  els.useSample.checked = s.useSample;
   els.redirect.value = redirectUrl();
-  updateMode();
-}
-async function saveSettings() {
-  settings = {
-    geminiKey: els.geminiKey.value.trim(),
-    modelName: els.modelName.value.trim() || DEFAULT_MODEL,
-    clientId: els.clientId.value.trim(),
-    useSample: els.useSample.checked
-  };
-  await chrome.storage.local.set(settings);
-  resetChat();
-  updateMode();
-  setStatus("Saved.");
-  if (settings.geminiKey) els.settings.hidden = true;
-}
-function updateMode() {
-  els.mode.textContent = settings.useSample ? "Sample inbox (fake emails)" : "Your Gmail (read-only)";
+  els.mode.textContent = s.useSample ? "Sample inbox (fake emails)" : "Your Gmail";
 }
 function setStatus(text, isError3 = false) {
   els.status.textContent = text;
   els.status.classList.toggle("error", isError3);
 }
-function resetChat() {
-  agent = null;
-  threadId = crypto.randomUUID();
-  els.chat.innerHTML = "";
-  showWelcome();
-}
-function showWelcome() {
-  const div = document.createElement("div");
-  div.className = "welcome";
-  div.innerHTML = settings.geminiKey ? `Ask about your inbox. Try: <em>When's my flight?</em> \xB7 <em>What bills are due soon?</em> \xB7 <em>Anything from work I haven't read?</em>` : `Open <strong>Settings</strong> (\u2699) and add your Gemini API key to get started.`;
-  els.chat.append(div);
-}
-function escapeHtml2(s) {
-  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-}
-function renderMarkdown(text) {
-  const inline = (s) => escapeHtml2(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*\s][^*]*?)\*/g, "$1<em>$2</em>").replace(/`([^`]+)`/g, "<code>$1</code>");
-  let html = "", inList = false;
-  for (const line of text.split("\n")) {
-    const bullet = /^\s*[*-]\s+(.*)/.exec(line);
-    if (bullet) {
-      if (!inList) {
-        html += "<ul>";
-        inList = true;
-      }
-      html += `<li>${inline(bullet[1])}</li>`;
-    } else {
-      if (inList) {
-        html += "</ul>";
-        inList = false;
-      }
-      if (line.trim()) html += `<p>${inline(line)}</p>`;
-    }
-  }
-  if (inList) html += "</ul>";
-  return html;
-}
-function addMessage(role) {
-  els.chat.querySelector(".welcome")?.remove();
-  const div = document.createElement("div");
-  div.className = `msg ${role}`;
-  els.chat.append(div);
-  return div;
-}
-function scrollDown() {
-  els.chat.scrollTop = els.chat.scrollHeight;
-}
-function getAgent() {
-  if (agent) return agent;
-  const backend = settings.useSample ? new SampleBackend() : new GmailBackend({ clientId: settings.clientId });
-  agent = makeAgent({ backend, apiKey: settings.geminiKey, modelName: settings.modelName });
-  return agent;
-}
-async function onAsk(event) {
-  event.preventDefault();
-  const question = els.question.value.trim();
-  if (!question) return;
-  if (!settings.geminiKey) {
-    els.settings.hidden = false;
-    setStatus("Add your Gemini API key first.", true);
-    return;
-  }
-  els.question.value = "";
-  els.askBtn.disabled = true;
-  addMessage("user").textContent = question;
-  const reply = addMessage("assistant");
-  const steps = document.createElement("details");
-  steps.className = "steps";
-  steps.innerHTML = `<summary>Searching\u2026</summary><ul></ul>`;
-  const answer = document.createElement("div");
-  answer.className = "answer";
-  reply.append(steps, answer);
-  scrollDown();
-  let count = 0;
+async function onSave() {
+  els.saveBtn.disabled = true;
   try {
-    if (!settings.useSample) await getToken({ clientId: settings.clientId });
-    const text = await ask(getAgent(), question, {
-      threadId,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      onToolCall: (desc) => {
-        count += 1;
-        const li = document.createElement("li");
-        li.textContent = desc;
-        steps.querySelector("ul").append(li);
-        steps.querySelector("summary").textContent = `Searching\u2026 (${count} steps)`;
-        scrollDown();
-      }
+    app.settings = await saveSettings({
+      geminiKey: els.geminiKey.value.trim(),
+      modelName: els.modelName.value.trim(),
+      clientId: els.clientId.value.trim(),
+      useSample: els.useSample.checked
     });
-    answer.innerHTML = renderMarkdown(text);
+    fillSettingsForm(app.settings);
+    mounted.forEach((m) => m.hooks?.onSettingsChanged?.());
+    if (!app.settings.useSample) {
+      setStatus("Signing in to Google\u2026");
+      await getToken({ clientId: app.settings.clientId });
+      setStatus("Saved and signed in to Google.");
+    } else {
+      setStatus("Saved.");
+    }
+    if (app.settings.geminiKey) setTimeout(() => els.settings.hidden = true, 800);
   } catch (err) {
-    console.error(err);
-    const msg = err?.name === "TimeoutError" || err?.name === "AbortError" ? "Gemini took too long to answer. Try a lighter model in Settings, or a different network." : `Something went wrong: ${err?.message ?? err}`;
-    answer.innerHTML = `<p class="error">${escapeHtml2(msg)}</p>`;
+    reportError(err);
+    setStatus(errorMessage(err), true);
   } finally {
-    steps.querySelector("summary").textContent = count ? `${count} searches` : "No searches";
-    if (!count) steps.remove();
-    els.askBtn.disabled = false;
-    els.question.focus();
-    scrollDown();
+    els.saveBtn.disabled = false;
   }
 }
-els.form.addEventListener("submit", onAsk);
-els.question.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey) els.form.requestSubmit();
-});
+function showFeature(id) {
+  for (const m of mounted) {
+    const active = m.feature.id === id;
+    m.panel.hidden = !active;
+    m.tabButton.classList.toggle("active", active);
+    m.tabButton.setAttribute("aria-selected", String(active));
+    if (active) m.hooks?.onShow?.();
+  }
+  chrome.storage.local.set({ lastFeature: id });
+}
+function mountFeatures(lastFeature2) {
+  for (const feature of FEATURES) {
+    const panel = document.createElement("section");
+    panel.className = "feature";
+    panel.hidden = true;
+    els.features.append(panel);
+    const tabButton = document.createElement("button");
+    tabButton.type = "button";
+    tabButton.className = "tab";
+    tabButton.setAttribute("role", "tab");
+    tabButton.textContent = feature.title;
+    tabButton.addEventListener("click", () => showFeature(feature.id));
+    els.tabs.append(tabButton);
+    const entry = { feature, panel, tabButton, hooks: null };
+    mounted.push(entry);
+    entry.hooks = feature.mount(panel, app) ?? null;
+  }
+  els.tabs.hidden = FEATURES.length < 2;
+  const first = FEATURES.find((f3) => f3.id === lastFeature2) ?? FEATURES[0];
+  showFeature(first.id);
+}
 els.settingsBtn.addEventListener("click", () => els.settings.hidden = !els.settings.hidden);
-els.newChatBtn.addEventListener("click", resetChat);
-els.saveBtn.addEventListener("click", saveSettings);
+els.saveBtn.addEventListener("click", onSave);
 els.copyRedirect.addEventListener("click", async () => {
   await navigator.clipboard.writeText(els.redirect.value);
   setStatus("Redirect URL copied.");
 });
 els.signInBtn.addEventListener("click", async () => {
   try {
-    await saveSettings();
-    await signOut();
-    await getToken({ clientId: settings.clientId, interactive: true });
-    setStatus("Signed in to Gmail.");
+    await getToken({ clientId: app.settings.clientId, force: true });
+    setStatus("Signed in to Google.");
   } catch (err) {
-    setStatus(err.message, true);
+    reportError(err);
+    setStatus(errorMessage(err), true);
   }
 });
 els.signOutBtn.addEventListener("click", async () => {
   await signOut();
   setStatus("Signed out.");
 });
-await loadSettings();
-showWelcome();
-if (!settings.geminiKey) els.settings.hidden = false;
-els.question.focus();
+app.settings = await loadSettings();
+fillSettingsForm(app.settings);
+var { lastFeature } = await chrome.storage.local.get("lastFeature");
+mountFeatures(lastFeature);
+if (!app.settings.geminiKey) els.settings.hidden = false;
 /*! Bundled license information:
 
 @langchain/core/dist/utils/fast-json-patch/src/helpers.js:

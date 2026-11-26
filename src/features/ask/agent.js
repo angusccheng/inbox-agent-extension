@@ -1,10 +1,9 @@
 // The agent: same idea as agent.py in the Python version.
 // LangChain's createAgent runs the loop: model -> tool calls -> model -> ... -> answer.
 
-import { createAgent, tool } from "langchain";
-import { MemorySaver } from "@langchain/langgraph";
-import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
+import { createAgent, createMiddleware, tool, ToolMessage } from "langchain";
 import * as z from "zod";
+import { findUserError } from "../../shared/errors.js";
 
 const SYSTEM_PROMPT = `You are an email search assistant with read-only access to the user's inbox.
 Today's date is {today}.
@@ -78,16 +77,40 @@ export function buildTools(backend) {
   return [searchEmails, readEmail];
 }
 
-/** Build the agent. `model` can be any LangChain chat model; by default Gemini. */
-export function makeAgent({ backend, apiKey, modelName, model }) {
-  const llm =
-    model ??
-    new ChatGoogleGenerativeAI({ model: modelName, apiKey, maxRetries: 2 });
+/**
+ * Middleware: code that runs around every tool call.
+ * Setup problems (Gmail API turned off, sign-in expired) stop the agent so the panel can
+ * show the fix directly. Any other tool error goes back to Gemini, which can try again
+ * (for example with a different search).
+ */
+const surfaceSetupErrors = createMiddleware({
+  name: "SurfaceSetupErrors",
+  wrapToolCall: async (request, handler) => {
+    try {
+      return await handler(request);
+    } catch (err) {
+      if (findUserError(err)) throw err;
+      return new ToolMessage({
+        content: `Error: ${err?.message ?? err}`,
+        tool_call_id: request.toolCall.id,
+        name: request.toolCall.name,
+        status: "error",
+      });
+    }
+  },
+});
+
+/**
+ * Build the agent. `model` is any LangChain chat model (Gemini by default, see shared/model.js).
+ * `checkpointer` saves each conversation so follow-ups work, even after closing the panel.
+ */
+export function makeAgent({ inbox, model, checkpointer }) {
   return createAgent({
-    model: llm,
-    tools: buildTools(backend),
+    model,
+    tools: buildTools(inbox),
     systemPrompt: SYSTEM_PROMPT.replace("{today}", new Date().toISOString().slice(0, 10)),
-    checkpointer: new MemorySaver(), // remembers the conversation, so follow-ups work
+    checkpointer,
+    middleware: [surfaceSetupErrors],
   });
 }
 
@@ -98,6 +121,8 @@ export function describeToolCall(call) {
     .join(", ");
   return `${call.name}(${args})`;
 }
+
+const typeOf = (msg) => msg.type ?? msg._getType?.();
 
 function messageText(msg) {
   if (typeof msg.text === "string") return msg.text;
@@ -123,9 +148,35 @@ export async function ask(agent, question, { threadId, onToolCall, signal }) {
       for (const msg of nodeOutput?.messages ?? []) {
         const calls = msg.tool_calls ?? [];
         if (calls.length) calls.forEach((c) => onToolCall?.(describeToolCall(c)));
-        else if (msg.type === "ai" || msg._getType?.() === "ai") answer = messageText(msg) || answer;
+        else if (typeOf(msg) === "ai") answer = messageText(msg) || answer;
       }
     }
   }
   return answer || "(No answer came back. Try rephrasing your question.)";
+}
+
+/**
+ * Rebuild a saved conversation for display, straight from the agent's saved state.
+ * The checkpoint holds every message, so the chat history needs no separate copy.
+ * Returns [{ role: "user", text }, { role: "assistant", text, steps: [...] }, ...].
+ */
+export async function loadTurns(agent, threadId) {
+  const state = await agent.getState({ configurable: { thread_id: threadId } });
+  const turns = [];
+  let steps = [];
+  for (const msg of state?.values?.messages ?? []) {
+    const type = typeOf(msg);
+    if (type === "human") {
+      turns.push({ role: "user", text: messageText(msg) });
+      steps = [];
+    } else if (type === "ai") {
+      const calls = msg.tool_calls ?? [];
+      if (calls.length) steps.push(...calls.map(describeToolCall));
+      else {
+        turns.push({ role: "assistant", text: messageText(msg), steps });
+        steps = [];
+      }
+    }
+  }
+  return turns;
 }

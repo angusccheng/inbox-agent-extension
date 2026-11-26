@@ -3,61 +3,53 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Inbox Search</title>
+  <title>Inbox Assistant</title>
   <link rel="stylesheet" href="sidepanel.css">
 </head>
 <body>
   <header>
     <div>
-      <h1>📬 Inbox Search</h1>
+      <h1>📬 Inbox Assistant</h1>
       <div id="mode" class="mode"></div>
     </div>
-    <div class="header-buttons">
-      <button id="newChatBtn" type="button" title="New conversation">New</button>
-      <button id="settingsBtn" type="button" title="Settings">⚙</button>
-    </div>
+    <button id="settingsBtn" type="button" title="Settings">⚙</button>
   </header>
 
   <section id="settings" hidden>
     <label>Gemini API key
       <input id="geminiKey" type="password" placeholder="AIza..." autocomplete="off">
     </label>
-    <label>Model
-      <input id="modelName" type="text" placeholder="gemini-3.5-flash-lite">
-    </label>
     <label class="checkbox">
       <input id="useSample" type="checkbox"> Use sample inbox (fake emails, no sign-in)
     </label>
+    <div class="row">
+      <button id="saveBtn" type="button" class="primary">Save</button>
+      <span id="status"></span>
+    </div>
 
-    <fieldset>
-      <legend>Gmail connection</legend>
-      <label>Redirect URL <span class="hint">(paste this into Google Cloud)</span>
+    <details class="advanced">
+      <summary>Advanced</summary>
+      <label>Model
+        <input id="modelName" type="text" placeholder="gemini-3.5-flash-lite">
+      </label>
+      <label>Google client ID <span class="hint">(optional, already built in)</span>
+        <input id="clientId" type="text" autocomplete="off">
+      </label>
+      <label>Redirect URL <span class="hint">(registered in Google Cloud)</span>
         <div class="row">
           <input id="redirectUrl" type="text" readonly>
           <button id="copyRedirect" type="button">Copy</button>
         </div>
       </label>
-      <label>Google client ID
-        <input id="clientId" type="text" placeholder="1234...apps.googleusercontent.com" autocomplete="off">
-      </label>
       <div class="row">
-        <button id="signInBtn" type="button">Sign in to Gmail</button>
+        <button id="signInBtn" type="button">Sign in again</button>
         <button id="signOutBtn" type="button" class="secondary">Sign out</button>
       </div>
-    </fieldset>
-
-    <div class="row">
-      <button id="saveBtn" type="button" class="primary">Save</button>
-      <span id="status"></span>
-    </div>
+    </details>
   </section>
 
-  <main id="chat"></main>
-
-  <form id="askForm">
-    <textarea id="question" rows="2" placeholder="Ask about your inbox…"></textarea>
-    <button id="askBtn" type="submit" class="primary">Ask</button>
-  </form>
+  <nav id="tabs" role="tablist" hidden></nav>
+  <main id="features"></main>
 
   <script type="module" src="sidepanel.bundle.js"></script>
 </body>

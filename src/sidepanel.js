@@ -1,56 +1,48 @@
-// The side panel page: settings, chat, and wiring to the agent.
+// The side panel: header, settings, tabs, and the list of features.
+//
+// Each feature lives in src/features/<name>/ and exports { id, title, mount }.
+// To add or remove a feature, edit the FEATURES list below. Features don't
+// depend on each other, only on src/shared/.
 
-import { makeAgent, ask } from "./agent.js";
-import { GmailBackend, getToken, signOut, redirectUrl } from "./gmail.js";
-import { SampleBackend } from "./sample.js";
+import ask from "./features/ask/index.js";
+import { loadSettings, saveSettings, BUILT_IN_CLIENT_ID } from "./shared/settings.js";
+import { getToken, signOut, redirectUrl } from "./shared/auth.js";
+import { ChromeStorageSaver } from "./shared/checkpointer.js";
+import { reportError, errorMessage } from "./shared/errors.js";
 
-const DEFAULT_MODEL = "gemini-3.5-flash-lite";
-const TIMEOUT_MS = 120_000;
+const FEATURES = [ask];
 
 const $ = (id) => document.getElementById(id);
 const els = {
-  chat: $("chat"), form: $("askForm"), question: $("question"), askBtn: $("askBtn"),
-  settings: $("settings"), settingsBtn: $("settingsBtn"), newChatBtn: $("newChatBtn"),
+  settings: $("settings"), settingsBtn: $("settingsBtn"), mode: $("mode"),
   geminiKey: $("geminiKey"), modelName: $("modelName"), clientId: $("clientId"),
   useSample: $("useSample"), redirect: $("redirectUrl"), copyRedirect: $("copyRedirect"),
   saveBtn: $("saveBtn"), signInBtn: $("signInBtn"), signOutBtn: $("signOutBtn"),
-  status: $("status"), mode: $("mode"),
+  status: $("status"), tabs: $("tabs"), features: $("features"),
 };
 
-let settings = {};
-let agent = null;
-let threadId = crypto.randomUUID();
+// Shared by every feature.
+const app = {
+  settings: null,
+  checkpointer: new ChromeStorageSaver(), // saved conversations for any LangGraph agent or graph
+  openSettings(message, isError = false) {
+    els.settings.hidden = false;
+    if (message) setStatus(message, isError);
+  },
+};
+
+const mounted = []; // { feature, panel, tabButton, hooks }
 
 // ---------- Settings ----------
 
-async function loadSettings() {
-  settings = await chrome.storage.local.get(["geminiKey", "modelName", "clientId", "useSample"]);
-  settings.modelName ||= DEFAULT_MODEL;
-  settings.useSample ??= true;
-  els.geminiKey.value = settings.geminiKey ?? "";
-  els.modelName.value = settings.modelName;
-  els.clientId.value = settings.clientId ?? "";
-  els.useSample.checked = settings.useSample;
+function fillSettingsForm(s) {
+  els.geminiKey.value = s.geminiKey;
+  els.modelName.value = s.modelName;
+  els.clientId.value = s.clientId === BUILT_IN_CLIENT_ID ? "" : s.clientId;
+  els.clientId.placeholder = "Built in (leave blank)";
+  els.useSample.checked = s.useSample;
   els.redirect.value = redirectUrl();
-  updateMode();
-}
-
-async function saveSettings() {
-  settings = {
-    geminiKey: els.geminiKey.value.trim(),
-    modelName: els.modelName.value.trim() || DEFAULT_MODEL,
-    clientId: els.clientId.value.trim(),
-    useSample: els.useSample.checked,
-  };
-  await chrome.storage.local.set(settings);
-  resetChat();
-  updateMode();
-  setStatus("Saved.");
-  if (settings.geminiKey) els.settings.hidden = true;
-}
-
-function updateMode() {
-  els.mode.textContent = settings.useSample ? "Sample inbox (fake emails)" : "Your Gmail (read-only)";
+  els.mode.textContent = s.useSample ? "Sample inbox (fake emails)" : "Your Gmail";
 }
 
 function setStatus(text, isError = false) {
@@ -58,147 +50,87 @@ function setStatus(text, isError = false) {
   els.status.classList.toggle("error", isError);
 }
 
-// ---------- Chat ----------
-
-function resetChat() {
-  agent = null;
-  threadId = crypto.randomUUID();
-  els.chat.innerHTML = "";
-  showWelcome();
-}
-
-function showWelcome() {
-  const div = document.createElement("div");
-  div.className = "welcome";
-  div.innerHTML = settings.geminiKey
-    ? `Ask about your inbox. Try: <em>When's my flight?</em> · <em>What bills are due soon?</em> · <em>Anything from work I haven't read?</em>`
-    : `Open <strong>Settings</strong> (⚙) and add your Gemini API key to get started.`;
-  els.chat.append(div);
-}
-
-function escapeHtml(s) {
-  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-}
-
-/** Tiny markdown: **bold**, *italic*, `code`, and bullet lists. */
-function renderMarkdown(text) {
-  const inline = (s) =>
-    escapeHtml(s)
-      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-      .replace(/(^|[^*])\*([^*\s][^*]*?)\*/g, "$1<em>$2</em>")
-      .replace(/`([^`]+)`/g, "<code>$1</code>");
-  let html = "", inList = false;
-  for (const line of text.split("\n")) {
-    const bullet = /^\s*[*-]\s+(.*)/.exec(line);
-    if (bullet) {
-      if (!inList) { html += "<ul>"; inList = true; }
-      html += `<li>${inline(bullet[1])}</li>`;
-    } else {
-      if (inList) { html += "</ul>"; inList = false; }
-      if (line.trim()) html += `<p>${inline(line)}</p>`;
-    }
-  }
-  if (inList) html += "</ul>";
-  return html;
-}
-
-function addMessage(role) {
-  els.chat.querySelector(".welcome")?.remove();
-  const div = document.createElement("div");
-  div.className = `msg ${role}`;
-  els.chat.append(div);
-  return div;
-}
-
-function scrollDown() {
-  els.chat.scrollTop = els.chat.scrollHeight;
-}
-
-function getAgent() {
-  if (agent) return agent;
-  const backend = settings.useSample ? new SampleBackend() : new GmailBackend({ clientId: settings.clientId });
-  agent = makeAgent({ backend, apiKey: settings.geminiKey, modelName: settings.modelName });
-  return agent;
-}
-
-async function onAsk(event) {
-  event.preventDefault();
-  const question = els.question.value.trim();
-  if (!question) return;
-  if (!settings.geminiKey) {
-    els.settings.hidden = false;
-    setStatus("Add your Gemini API key first.", true);
-    return;
-  }
-
-  els.question.value = "";
-  els.askBtn.disabled = true;
-  addMessage("user").textContent = question;
-
-  const reply = addMessage("assistant");
-  const steps = document.createElement("details");
-  steps.className = "steps";
-  steps.innerHTML = `<summary>Searching…</summary><ul></ul>`;
-  const answer = document.createElement("div");
-  answer.className = "answer";
-  reply.append(steps, answer);
-  scrollDown();
-
-  let count = 0;
+async function onSave() {
+  els.saveBtn.disabled = true;
   try {
-    // Make sure we're signed in to Gmail before the agent starts (shows Google's window if needed).
-    if (!settings.useSample) await getToken({ clientId: settings.clientId });
-
-    const text = await ask(getAgent(), question, {
-      threadId,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      onToolCall: (desc) => {
-        count += 1;
-        const li = document.createElement("li");
-        li.textContent = desc;
-        steps.querySelector("ul").append(li);
-        steps.querySelector("summary").textContent = `Searching… (${count} steps)`;
-        scrollDown();
-      },
+    app.settings = await saveSettings({
+      geminiKey: els.geminiKey.value.trim(),
+      modelName: els.modelName.value.trim(),
+      clientId: els.clientId.value.trim(),
+      useSample: els.useSample.checked,
     });
-    answer.innerHTML = renderMarkdown(text);
+    fillSettingsForm(app.settings);
+    mounted.forEach((m) => m.hooks?.onSettingsChanged?.());
+
+    // Using your real Gmail: sign in now, so the first question just works.
+    if (!app.settings.useSample) {
+      setStatus("Signing in to Google…");
+      await getToken({ clientId: app.settings.clientId });
+      setStatus("Saved and signed in to Google.");
+    } else {
+      setStatus("Saved.");
+    }
+    if (app.settings.geminiKey) setTimeout(() => (els.settings.hidden = true), 800);
   } catch (err) {
-    console.error(err);
-    const msg =
-      err?.name === "TimeoutError" || err?.name === "AbortError"
-        ? "Gemini took too long to answer. Try a lighter model in Settings, or a different network."
-        : `Something went wrong: ${err?.message ?? err}`;
-    answer.innerHTML = `<p class="error">${escapeHtml(msg)}</p>`;
+    reportError(err);
+    setStatus(errorMessage(err), true);
   } finally {
-    steps.querySelector("summary").textContent = count ? `${count} searches` : "No searches";
-    if (!count) steps.remove();
-    els.askBtn.disabled = false;
-    els.question.focus();
-    scrollDown();
+    els.saveBtn.disabled = false;
   }
 }
 
-// ---------- Wire up ----------
+// ---------- Tabs ----------
 
-els.form.addEventListener("submit", onAsk);
-els.question.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey) els.form.requestSubmit(); // Enter sends, Shift+Enter = new line
-});
+function showFeature(id) {
+  for (const m of mounted) {
+    const active = m.feature.id === id;
+    m.panel.hidden = !active;
+    m.tabButton.classList.toggle("active", active);
+    m.tabButton.setAttribute("aria-selected", String(active));
+    if (active) m.hooks?.onShow?.();
+  }
+  chrome.storage.local.set({ lastFeature: id });
+}
+
+function mountFeatures(lastFeature) {
+  for (const feature of FEATURES) {
+    const panel = document.createElement("section");
+    panel.className = "feature";
+    panel.hidden = true;
+    els.features.append(panel);
+
+    const tabButton = document.createElement("button");
+    tabButton.type = "button";
+    tabButton.className = "tab";
+    tabButton.setAttribute("role", "tab");
+    tabButton.textContent = feature.title;
+    tabButton.addEventListener("click", () => showFeature(feature.id));
+    els.tabs.append(tabButton);
+
+    const entry = { feature, panel, tabButton, hooks: null };
+    mounted.push(entry);
+    entry.hooks = feature.mount(panel, app) ?? null;
+  }
+  els.tabs.hidden = FEATURES.length < 2; // no tab bar until there's more than one feature
+  const first = FEATURES.find((f) => f.id === lastFeature) ?? FEATURES[0];
+  showFeature(first.id);
+}
+
+// ---------- Start ----------
+
 els.settingsBtn.addEventListener("click", () => (els.settings.hidden = !els.settings.hidden));
-els.newChatBtn.addEventListener("click", resetChat);
-els.saveBtn.addEventListener("click", saveSettings);
+els.saveBtn.addEventListener("click", onSave);
 els.copyRedirect.addEventListener("click", async () => {
   await navigator.clipboard.writeText(els.redirect.value);
   setStatus("Redirect URL copied.");
 });
 els.signInBtn.addEventListener("click", async () => {
   try {
-    await saveSettings();
-    await signOut();
-    await getToken({ clientId: settings.clientId, interactive: true });
-    setStatus("Signed in to Gmail.");
+    await getToken({ clientId: app.settings.clientId, force: true });
+    setStatus("Signed in to Google.");
   } catch (err) {
-    setStatus(err.message, true);
+    reportError(err);
+    setStatus(errorMessage(err), true);
   }
 });
 els.signOutBtn.addEventListener("click", async () => {
@@ -206,7 +138,8 @@ els.signOutBtn.addEventListener("click", async () => {
   setStatus("Signed out.");
 });
 
-await loadSettings();
-showWelcome();
-if (!settings.geminiKey) els.settings.hidden = false;
-els.question.focus();
+app.settings = await loadSettings();
+fillSettingsForm(app.settings);
+const { lastFeature } = await chrome.storage.local.get("lastFeature");
+mountFeatures(lastFeature);
+if (!app.settings.geminiKey) els.settings.hidden = false;
