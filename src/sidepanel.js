@@ -5,12 +5,13 @@
 // depend on each other, only on src/shared/.
 
 import ask from "./features/ask/index.js";
+import replies from "./features/replies/index.js";
 import { loadSettings, saveSettings, BUILT_IN_CLIENT_ID } from "./shared/settings.js";
 import { getToken, signOut, redirectUrl } from "./shared/auth.js";
 import { ChromeStorageSaver } from "./shared/checkpointer.js";
 import { reportError, errorMessage } from "./shared/errors.js";
 
-const FEATURES = [ask];
+const FEATURES = [ask, replies];
 
 const $ = (id) => document.getElementById(id);
 const els = {

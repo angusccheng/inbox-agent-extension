@@ -73,9 +73,12 @@ const API_NAMES = {
   "www.googleapis.com": "Google Calendar API",
 };
 
-/** fetch() for Google APIs: adds the token and turns common errors into clear messages. */
-export async function googleFetch(clientId, url, options = {}) {
-  const token = await getToken({ clientId });
+/**
+ * fetch() for Google APIs: adds the token and turns common errors into clear messages.
+ * Pass { interactive: false } from background code so it never pops up a sign-in window.
+ */
+export async function googleFetch(clientId, url, options = {}, { interactive = true } = {}) {
+  const token = await getToken({ clientId, interactive });
   const res = await fetch(url, {
     ...options,
     headers: { ...(options.headers || {}), Authorization: `Bearer ${token}` },

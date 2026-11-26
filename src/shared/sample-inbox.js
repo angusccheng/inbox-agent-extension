@@ -37,9 +37,22 @@ const EMAILS = [
     "Your Xfinity bill of $89.99 is ready. Autopay will charge your card on December 1."],
   ["m13", "Mike Russo <mike@russoplumbing.com>", "Quote: water heater replacement", 95, ["Quote_WH.pdf"], false,
     "As discussed, a 50-gallon gas water heater installed would be $1,850 including haul-away."],
+  ["m14", "Jess Park <jess.park@gmail.com>", "Cabin deposit for Killington", 1, [], true,
+    "Hey! I put down the deposit for the cabin (Jan 16-19). Could you Venmo me your $180 share by Friday? Also, are you okay sharing a room with Dan?"],
+  ["m15", "Mom <linda.cheng@gmail.com>", "Thanksgiving?", 2, [], true,
+    "Hi sweetie, are you coming home for Thanksgiving this year? Let me know by Sunday so I can plan how much food to make. Love you!"],
+  ["m16", "Marcus Lee <marcus.lee@acmecorp.com>", "Standup moved to 3pm today", 0, [], true,
+    "FYI, today's standup is moved to 3pm because of the all-hands. No action needed, same link."],
+  ["m17", "Priya Shah <priya.shah@acmecorp.com>", "Re: offsite planning", 1, [], true,
+    "Adding a few people for visibility. Team leads, please send me your headcount for the offsite by Thursday."],
 ].map(([id, from, subject, days, attachments, unread, body]) => ({
-  id, from, to: ME, subject, dt: daysAgo(days), attachments, unread, body,
+  id, from, to: ME, cc: "", subject, dt: daysAgo(days), attachments, unread, body,
 }));
+
+// Extra details for testing the Replies tab: who's CC'd, and which senders are automated.
+const BY_ID = Object.fromEntries(EMAILS.map((e) => [e.id, e]));
+Object.assign(BY_ID.m17, { to: "team-leads@acmecorp.com", cc: ME }); // you're only CC'd
+for (const id of ["m01", "m02", "m06", "m07", "m08", "m10", "m11", "m12"]) BY_ID[id].automated = true;
 
 const AGE_DAYS = { d: 1, w: 7, m: 30, y: 365 };
 
@@ -109,6 +122,13 @@ function summary(e) {
 }
 
 export class SampleBackend {
+  /** Unread emails addressed to you (not just CC'd) from real people. Used by the Replies tab. */
+  async directUnread() {
+    return EMAILS.filter((e) => e.unread && e.to.includes(ME) && !e.automated)
+      .sort((a, b) => b.dt - a.dt)
+      .map(summary);
+  }
+
   async search(query, maxResults) {
     return EMAILS.filter((e) => matches(e, query))
       .sort((a, b) => b.dt - a.dt)

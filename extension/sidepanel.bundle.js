@@ -86582,8 +86582,8 @@ var API_NAMES = {
   "sheets.googleapis.com": "Google Sheets API",
   "www.googleapis.com": "Google Calendar API"
 };
-async function googleFetch(clientId, url2, options = {}) {
-  const token = await getToken({ clientId });
+async function googleFetch(clientId, url2, options = {}, { interactive = true } = {}) {
+  const token = await getToken({ clientId, interactive });
   const res = await fetch(url2, {
     ...options,
     headers: { ...options.headers || {}, Authorization: `Bearer ${token}` }
@@ -86804,17 +86804,57 @@ var EMAILS = [
     ["Quote_WH.pdf"],
     false,
     "As discussed, a 50-gallon gas water heater installed would be $1,850 including haul-away."
+  ],
+  [
+    "m14",
+    "Jess Park <jess.park@gmail.com>",
+    "Cabin deposit for Killington",
+    1,
+    [],
+    true,
+    "Hey! I put down the deposit for the cabin (Jan 16-19). Could you Venmo me your $180 share by Friday? Also, are you okay sharing a room with Dan?"
+  ],
+  [
+    "m15",
+    "Mom <linda.cheng@gmail.com>",
+    "Thanksgiving?",
+    2,
+    [],
+    true,
+    "Hi sweetie, are you coming home for Thanksgiving this year? Let me know by Sunday so I can plan how much food to make. Love you!"
+  ],
+  [
+    "m16",
+    "Marcus Lee <marcus.lee@acmecorp.com>",
+    "Standup moved to 3pm today",
+    0,
+    [],
+    true,
+    "FYI, today's standup is moved to 3pm because of the all-hands. No action needed, same link."
+  ],
+  [
+    "m17",
+    "Priya Shah <priya.shah@acmecorp.com>",
+    "Re: offsite planning",
+    1,
+    [],
+    true,
+    "Adding a few people for visibility. Team leads, please send me your headcount for the offsite by Thursday."
   ]
 ].map(([id, from, subject, days, attachments, unread, body]) => ({
   id,
   from,
   to: ME,
+  cc: "",
   subject,
   dt: daysAgo(days),
   attachments,
   unread,
   body
 }));
+var BY_ID = Object.fromEntries(EMAILS.map((e) => [e.id, e]));
+Object.assign(BY_ID.m17, { to: "team-leads@acmecorp.com", cc: ME });
+for (const id of ["m01", "m02", "m06", "m07", "m08", "m10", "m11", "m12"]) BY_ID[id].automated = true;
 var AGE_DAYS = { d: 1, w: 7, m: 30, y: 365 };
 function ageMs(s) {
   const m = /^(\d+)([dwmy])$/.exec(s);
@@ -86891,6 +86931,10 @@ function summary(e) {
   };
 }
 var SampleBackend = class {
+  /** Unread emails addressed to you (not just CC'd) from real people. Used by the Replies tab. */
+  async directUnread() {
+    return EMAILS.filter((e) => e.unread && e.to.includes(ME) && !e.automated).sort((a, b) => b.dt - a.dt).map(summary);
+  }
   async search(query, maxResults) {
     return EMAILS.filter((e) => matches(e, query)).sort((a, b) => b.dt - a.dt).slice(0, maxResults).map(summary);
   }
@@ -87181,6 +87225,272 @@ var ask_default = {
   }
 };
 
+// src/features/replies/graph.js
+init_web();
+var ReplyCheck = object({
+  needsReply: boolean2().describe("True if the sender is waiting on a response or action from the recipient."),
+  reason: string2().describe("One short line saying what they want, e.g. 'Asks you to review slides 8-12 before Monday'."),
+  urgency: _enum2(["high", "normal", "low"]).describe("high = deadline within ~2 days or clearly time-sensitive; low = no rush.")
+});
+var PROMPT = `You decide whether an email needs a reply from the person who received it.
+Needs a reply: direct questions, requests, invitations needing an RSVP, anything asking them to
+confirm, send, decide, or do something.
+Doesn't need a reply: FYIs, announcements, thank-yous, and emails where no response is expected.
+Today's date is {today}. Keep the reason under 12 words, written to the recipient ("Asks you to\u2026").`;
+var State = Annotation.Root({
+  emails: Annotation(),
+  // unread direct emails (from fetch)
+  verdicts: Annotation(),
+  // remembered verdicts by message id (from fetch)
+  results: Annotation({ reducer: (all, more) => all.concat(more), default: () => [] }),
+  list: Annotation()
+  // final sorted list (from collect)
+});
+var URGENCY_ORDER = { high: 0, normal: 1, low: 2 };
+function buildRepliesGraph({ model, findEmails, readEmail, loadVerdicts: loadVerdicts2, saveVerdicts: saveVerdicts2 }) {
+  const checker = model.withStructuredOutput(ReplyCheck, { name: "reply_check", method: "jsonSchema" });
+  const prompt = PROMPT.replace("{today}", (/* @__PURE__ */ new Date()).toDateString());
+  async function fetch2() {
+    const [emails, verdicts] = await Promise.all([findEmails(), loadVerdicts2()]);
+    return { emails, verdicts };
+  }
+  function fanOut(state) {
+    const fresh = state.emails.filter((e) => !state.verdicts[e.id]);
+    return fresh.length ? fresh.map((email3) => new Send("check", { email: email3 })) : "collect";
+  }
+  async function check2({ email: email3 }) {
+    try {
+      const full = await readEmail(email3.id);
+      const body = (full?.body || email3.snippet || "").slice(0, 3e3);
+      const verdict = await checker.invoke([
+        ["system", prompt],
+        ["human", `From: ${email3.from}
+Subject: ${email3.subject}
+Date: ${email3.date}
+
+${body}`]
+      ]);
+      return { results: [{ id: email3.id, ...verdict, checkedAt: Date.now() }] };
+    } catch (err) {
+      return { results: [{ id: email3.id, error: String(err?.message ?? err) }] };
+    }
+  }
+  async function collect(state) {
+    const verdicts = { ...state.verdicts };
+    for (const r of state.results) if (!r.error) verdicts[r.id] = r;
+    await saveVerdicts2(verdicts, state.emails.map((e) => e.id));
+    const errors = Object.fromEntries(state.results.filter((r) => r.error).map((r) => [r.id, r.error]));
+    const list = state.emails.map((email3) => ({
+      email: email3,
+      verdict: verdicts[email3.id] ?? null,
+      error: errors[email3.id] ?? null
+    }));
+    const rank = (x) => x.verdict?.needsReply ? URGENCY_ORDER[x.verdict.urgency] ?? 1 : x.error ? 3 : 4;
+    list.sort((a, b) => rank(a) - rank(b));
+    return { list };
+  }
+  return new StateGraph(State).addNode("fetch", fetch2).addNode("check", check2).addNode("collect", collect).addEdge(START, "fetch").addConditionalEdges("fetch", fanOut, ["check", "collect"]).addEdge("check", "collect").addEdge("collect", END).compile();
+}
+
+// src/features/replies/source.js
+var API2 = "https://gmail.googleapis.com/gmail/v1/users/me";
+var DIRECT_UNREAD_QUERY = "is:unread in:inbox to:me newer_than:30d -category:promotions -category:social -category:updates -category:forums";
+var MAX_EMAILS = 25;
+var AUTOMATED_SENDER = /(no-?reply|do-?not-?reply|notifications?@|notify@|mailer-daemon|newsletter|alerts?@|updates?@|marketing@|news@|digest@|careers?@|recruiting@|talent@|jobs?@|applications?@|ta@|hr@|@[a-z0-9.-]*(myworkday|greenhouse|lever\.co|smartrecruiters|icims|taleo|successfactors|jobvite|workable|ashbyhq|bamboohr)\.)/i;
+function headersOf2(msg) {
+  const out = {};
+  for (const h of msg.payload?.headers ?? []) out[h.name.toLowerCase()] = h.value;
+  return out;
+}
+function looksAutomated(h) {
+  return Boolean(
+    h["list-unsubscribe"] || h["list-id"] || /bulk|list|junk/i.test(h["precedence"] ?? "") || h["auto-submitted"] && h["auto-submitted"] !== "no" || AUTOMATED_SENDER.test(h["from"] ?? "")
+  );
+}
+function decodeEntities(s) {
+  return s.replace(/&#(\d+);/g, (_, n3) => String.fromCharCode(Number(n3))).replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+}
+async function findDirectUnread(settings, { interactive = true } = {}) {
+  if (settings.useSample) return new SampleBackend().directUnread();
+  const get = (path3) => googleFetch(settings.clientId, API2 + path3, {}, { interactive });
+  const me = (await get("/profile")).emailAddress.toLowerCase();
+  const params = new URLSearchParams({ q: DIRECT_UNREAD_QUERY, maxResults: String(MAX_EMAILS) });
+  const refs = (await get(`/messages?${params}`)).messages ?? [];
+  const headerNames = ["From", "To", "Cc", "Subject", "Date", "List-Unsubscribe", "List-Id", "Precedence", "Auto-Submitted"];
+  const query = "format=metadata&" + headerNames.map((n3) => `metadataHeaders=${n3}`).join("&");
+  const msgs = await Promise.all(refs.map((r) => get(`/messages/${r.id}?${query}`)));
+  return msgs.map((msg) => ({ msg, h: headersOf2(msg) })).filter(({ h }) => (h.to ?? "").toLowerCase().includes(me) && !looksAutomated(h)).map(({ msg, h }) => ({
+    id: msg.id,
+    from: h.from ?? "",
+    subject: h.subject ?? "(no subject)",
+    date: h.date ?? "",
+    snippet: decodeEntities(msg.snippet ?? "")
+  }));
+}
+function gmailLink(id) {
+  return `https://mail.google.com/mail/u/0/#all/${id}`;
+}
+
+// src/features/replies/cache.js
+var KEY = "repliesChecked";
+var LAST_RUN_KEY = "repliesLastRun";
+async function loadVerdicts() {
+  return (await chrome.storage.local.get(KEY))[KEY] ?? {};
+}
+async function saveVerdicts(verdicts, stillUnreadIds) {
+  const keep = {};
+  for (const id of stillUnreadIds) if (verdicts[id]) keep[id] = verdicts[id];
+  await chrome.storage.local.set({ [KEY]: keep, [LAST_RUN_KEY]: Date.now() });
+}
+async function lastRun() {
+  return (await chrome.storage.local.get(LAST_RUN_KEY))[LAST_RUN_KEY] ?? 0;
+}
+
+// src/features/replies/badge.js
+async function updateBadge(settings, { emails, interactive = true } = {}) {
+  const list = emails ?? await findDirectUnread(settings, { interactive });
+  const verdicts = await loadVerdicts();
+  const count = list.filter((e) => verdicts[e.id]?.needsReply ?? true).length;
+  await chrome.action.setBadgeBackgroundColor({ color: "#d93025" });
+  await chrome.action.setBadgeText({ text: count ? String(count) : "" });
+  return count;
+}
+
+// src/features/replies/index.js
+var AUTO_REFRESH_MS = 2 * 6e4;
+var MAX_PARALLEL = 3;
+function senderName(from) {
+  const m = /^\s*"?([^"<]+?)"?\s*</.exec(from);
+  return (m ? m[1] : from.split("@")[0]).trim();
+}
+function shortDate(dateStr) {
+  const d = new Date(dateStr);
+  if (isNaN(d)) return "";
+  const days = Math.round((new Date((/* @__PURE__ */ new Date()).toDateString()) - new Date(d.toDateString())) / 864e5);
+  if (days === 0) return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (days === 1) return "Yesterday";
+  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+var replies_default = {
+  id: "replies",
+  title: "Replies",
+  mount(container, app2) {
+    container.classList.add("replies");
+    container.append(
+      html(`<div class="toolbar">
+        <span class="replies-status"></span>
+        <button type="button" class="refresh-btn" title="Check again">\u21BB Refresh</button>
+      </div>`),
+      html(`<div class="replies-body"></div>`)
+    );
+    const els2 = {
+      status: container.querySelector(".replies-status"),
+      refresh: container.querySelector(".refresh-btn"),
+      body: container.querySelector(".replies-body")
+    };
+    let running = false;
+    let shownOnce = false;
+    function item({ email: email3, verdict, error: error62 }) {
+      const li = html(`<li class="reply-item ${verdict?.urgency ?? ""}">
+        <a class="reply-link" target="_blank" rel="noopener">
+          <div class="reply-top"><span class="who"></span><span class="when"></span></div>
+          <div class="subject"></div>
+          <div class="reason"></div>
+        </a>
+      </li>`);
+      li.querySelector(".who").textContent = senderName(email3.from);
+      li.querySelector(".when").textContent = shortDate(email3.date);
+      li.querySelector(".subject").textContent = email3.subject;
+      li.querySelector(".reason").textContent = error62 ? "Couldn't check this one. Try Refresh." : verdict?.reason ?? "";
+      const link = li.querySelector(".reply-link");
+      if (app2.settings.useSample) link.removeAttribute("target");
+      else link.href = gmailLink(email3.id);
+      return li;
+    }
+    function render3(list) {
+      els2.body.innerHTML = "";
+      const needs = list.filter((x) => x.verdict?.needsReply || x.error);
+      const rest = list.filter((x) => x.verdict && !x.verdict.needsReply);
+      if (!list.length) {
+        els2.body.append(html(`<div class="empty">\u{1F389} You're all caught up. No unread emails sent directly to you.</div>`));
+        return;
+      }
+      if (needs.length) {
+        const ul = html(`<ul class="reply-list"></ul>`);
+        needs.forEach((x) => ul.append(item(x)));
+        els2.body.append(html(`<h2>Waiting on you \xB7 ${needs.length}</h2>`), ul);
+      } else {
+        els2.body.append(html(`<div class="empty">\u{1F389} Nothing needs a reply right now.</div>`));
+      }
+      if (rest.length) {
+        const details = html(`<details class="no-reply"><summary>No reply needed \xB7 ${rest.length}</summary><ul class="reply-list"></ul></details>`);
+        rest.forEach((x) => details.querySelector("ul").append(item(x)));
+        els2.body.append(details);
+      }
+      if (app2.settings.useSample) els2.body.append(html(`<p class="hint">Sample inbox: these are fake emails.</p>`));
+    }
+    async function refresh() {
+      if (running) return;
+      if (!app2.settings.geminiKey) {
+        els2.body.innerHTML = `<div class="empty">Open <strong>Settings</strong> (\u2699) and add your Gemini API key to get started.</div>`;
+        return;
+      }
+      running = true;
+      els2.refresh.disabled = true;
+      els2.status.textContent = "Looking for unread emails\u2026";
+      try {
+        const inbox = makeInbox(app2.settings);
+        let emails = [];
+        const graph = buildRepliesGraph({
+          model: makeModel(app2.settings),
+          findEmails: async () => emails = await findDirectUnread(app2.settings),
+          readEmail: (id) => inbox.read(id),
+          loadVerdicts,
+          saveVerdicts
+        });
+        let checked = 0, list = [];
+        const stream = await graph.stream({}, { streamMode: "updates", maxConcurrency: MAX_PARALLEL });
+        for await (const update of stream) {
+          if (update.fetch) {
+            const verdicts = update.fetch.verdicts;
+            const fresh = update.fetch.emails.filter((e) => !verdicts[e.id]).length;
+            els2.status.textContent = fresh ? `Checking ${fresh} new email${fresh > 1 ? "s" : ""}\u2026` : "Up to date";
+          }
+          if (update.check) els2.status.textContent = `Checked ${++checked}\u2026`;
+          if (update.collect) list = update.collect.list;
+        }
+        render3(list);
+        await updateBadge(app2.settings, { emails });
+        els2.status.textContent = `Checked ${(/* @__PURE__ */ new Date()).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+      } catch (err) {
+        reportError(err);
+        els2.status.textContent = "";
+        els2.body.innerHTML = `<p class="error">${escapeHtml2(errorMessage(err))}</p>`;
+      } finally {
+        running = false;
+        els2.refresh.disabled = false;
+      }
+    }
+    els2.refresh.addEventListener("click", refresh);
+    return {
+      async onShow() {
+        if (!shownOnce || Date.now() - await lastRun() > AUTO_REFRESH_MS) {
+          shownOnce = true;
+          refresh();
+        }
+      },
+      onSettingsChanged() {
+        shownOnce = false;
+        els2.body.innerHTML = "";
+        els2.status.textContent = "";
+        updateBadge(app2.settings, { interactive: false }).catch(() => {
+        });
+        if (!container.hidden) this.onShow();
+      }
+    };
+  }
+};
+
 // src/shared/settings.js
 var BUILT_IN_CLIENT_ID = "629021325380-o8m2nj6kjtab9dj41obj87qqctt0p62f.apps.googleusercontent.com";
 var DEFAULTS = {
@@ -87299,7 +87609,7 @@ var ChromeStorageSaver = class extends MemorySaver {
 };
 
 // src/sidepanel.js
-var FEATURES = [ask_default];
+var FEATURES = [ask_default, replies_default];
 var $ = (id) => document.getElementById(id);
 var els = {
   settings: $("settings"),

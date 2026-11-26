@@ -196,3 +196,32 @@ input[type="text"], input[type="password"], textarea {
   border-top: 1px solid var(--border);
 }
 .ask-form textarea { resize: none; }
+
+/* ---------- Replies tab ---------- */
+
+.replies-status { flex: 1; font-size: 12px; color: var(--muted); }
+.replies-body { flex: 1; overflow-y: auto; padding: 10px 12px; }
+.replies-body h2 { font-size: 12px; color: var(--muted); font-weight: 600; margin: 4px 0 8px; text-transform: uppercase; letter-spacing: 0.03em; }
+.reply-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.reply-link {
+  display: block;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border);
+  border-radius: 10px;
+  color: inherit;
+  text-decoration: none;
+  background: var(--panel);
+}
+.reply-link[href]:hover { border-color: var(--accent); }
+.reply-item.high .reply-link { border-left-color: var(--error); }
+.reply-item.normal .reply-link { border-left-color: var(--accent); }
+.reply-top { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+.reply-top .who { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reply-top .when { color: var(--muted); flex-shrink: 0; }
+.reply-item .subject { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reply-item .reason { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.no-reply summary { cursor: pointer; font-size: 12px; color: var(--muted); margin: 6px 0 8px; }
+.no-reply .reply-link { opacity: 0.8; }
+.replies-body .empty { color: var(--muted); font-size: 13px; padding: 16px 2px; }
+.replies-body .hint { color: var(--muted); font-size: 11px; }
