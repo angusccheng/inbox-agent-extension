@@ -5,9 +5,10 @@
 import { extractJob } from "./extract.js";
 import { loadTracker, findDuplicate, buildRow, appendRow, highlightStatus, sheetLink, todayMDY } from "./sheet.js";
 import { openAlumniSearch } from "./alumni.js";
+import { syncFromInbox, loadReview, dismissReview } from "./sync.js";
 import { makeModel } from "../../shared/model.js";
 import { reportError, errorMessage } from "../../shared/errors.js";
-import { html } from "../../shared/ui.js";
+import { html, escapeHtml } from "../../shared/ui.js";
 
 const MAX_PAGE_CHARS = 6000;
 
@@ -21,15 +22,19 @@ export default {
       html(`<div class="toolbar">
         <button type="button" class="add-job-btn primary">Add this job</button>
         <button type="button" class="alumni-btn">Find alumni</button>
+        <button type="button" class="sync-btn">Sync from inbox</button>
         <span class="jobs-status"></span>
       </div>`),
-      html(`<div class="jobs-body"></div>`)
+      html(`<div class="jobs-body"></div>`),
+      html(`<div class="jobs-review"></div>`)
     );
     const els = {
       addJob: container.querySelector(".add-job-btn"),
       alumni: container.querySelector(".alumni-btn"),
+      sync: container.querySelector(".sync-btn"),
       status: container.querySelector(".jobs-status"),
       body: container.querySelector(".jobs-body"),
+      review: container.querySelector(".jobs-review"),
     };
     let running = false;
 
@@ -42,6 +47,28 @@ export default {
       running = value;
       els.addJob.disabled = value;
       els.alumni.disabled = value;
+      els.sync.disabled = value;
+    }
+
+    async function renderReview() {
+      const review = await loadReview();
+      els.review.innerHTML = "";
+      if (!review.length) return;
+      els.review.append(html(`<h2>Needs review · ${review.length}</h2>`));
+      const ul = html(`<ul class="review-list"></ul>`);
+      for (const item of review) {
+        const li = html(`<li class="review-item">
+          <div class="review-top"><span class="who">${escapeHtml(item.company || item.from)}</span><span class="reason">${escapeHtml(item.reason)}</span></div>
+          <div class="subject">${escapeHtml(item.subject)}</div>
+          <button type="button" class="dismiss-btn secondary">Dismiss</button>
+        </li>`);
+        li.querySelector(".dismiss-btn").addEventListener("click", async () => {
+          await dismissReview(item.messageId);
+          renderReview();
+        });
+        ul.append(li);
+      }
+      els.review.append(ul);
     }
 
     /** Read the active tab's page text and ask Gemini for the company + role. */
@@ -135,8 +162,34 @@ export default {
       }
     }
 
+    async function onSync() {
+      if (running) return;
+      if (!app.settings.geminiKey) return setStatus("Add your Gemini API key in Settings first.", true);
+      if (!app.settings.jobsSheetUrl) return setStatus("Add your job tracker sheet's URL in Settings first.", true);
+      setRunning(true);
+      els.body.innerHTML = "";
+      try {
+        setStatus("Scanning your inbox…");
+        const result = await syncFromInbox(app.settings, makeModel(app.settings));
+        setStatus("");
+        const parts = [`+${result.updatedCount} updated`];
+        if (result.reviewCount) parts.push(`${result.reviewCount} to review`);
+        els.body.innerHTML = `<p class="success">${parts.join(", ")}.${
+          result.changes.length ? "<br>" + result.changes.map((c) => `${escapeHtml(c.company)}: ${escapeHtml(c.from)} → ${escapeHtml(c.to)}`).join("<br>") : ""
+        }</p>`;
+        await renderReview();
+      } catch (err) {
+        reportError(err);
+        setStatus(errorMessage(err), true);
+      } finally {
+        setRunning(false);
+      }
+    }
+
     els.addJob.addEventListener("click", addThisJob);
     els.alumni.addEventListener("click", onFindAlumni);
+    els.sync.addEventListener("click", onSync);
+    renderReview();
 
     return {};
   },

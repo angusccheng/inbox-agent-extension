@@ -2,6 +2,7 @@
 // Also used by the background badge check, so nothing here may use the page (DOM).
 
 import { googleFetch } from "../../shared/auth.js";
+import { mapLimit } from "../../shared/concurrency.js";
 import { SampleBackend } from "../../shared/sample-inbox.js";
 
 const API = "https://gmail.googleapis.com/gmail/v1/users/me";
@@ -55,7 +56,7 @@ export async function findDirectUnread(settings, { interactive = true } = {}) {
 
   const headerNames = ["From", "To", "Cc", "Subject", "Date", "List-Unsubscribe", "List-Id", "Precedence", "Auto-Submitted"];
   const query = "format=metadata&" + headerNames.map((n) => `metadataHeaders=${n}`).join("&");
-  const msgs = await Promise.all(refs.map((r) => get(`/messages/${r.id}?${query}`)));
+  const msgs = await mapLimit(refs, 5, (r) => get(`/messages/${r.id}?${query}`));
 
   return msgs
     .map((msg) => ({ msg, h: headersOf(msg) }))

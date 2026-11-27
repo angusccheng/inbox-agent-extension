@@ -103,6 +103,20 @@
     return res.status === 204 ? null : res.json();
   }
 
+  // src/shared/concurrency.js
+  async function mapLimit(items, limit, fn) {
+    const results = new Array(items.length);
+    let i = 0;
+    async function worker() {
+      while (i < items.length) {
+        const idx = i++;
+        results[idx] = await fn(items[idx]);
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+    return results;
+  }
+
   // src/shared/sample-inbox.js
   var ME = "you@example.com";
   function daysAgo(n) {
@@ -394,7 +408,7 @@
     const refs = (await get(`/messages?${params}`)).messages ?? [];
     const headerNames = ["From", "To", "Cc", "Subject", "Date", "List-Unsubscribe", "List-Id", "Precedence", "Auto-Submitted"];
     const query = "format=metadata&" + headerNames.map((n) => `metadataHeaders=${n}`).join("&");
-    const msgs = await Promise.all(refs.map((r) => get(`/messages/${r.id}?${query}`)));
+    const msgs = await mapLimit(refs, 5, (r) => get(`/messages/${r.id}?${query}`));
     return msgs.map((msg) => ({ msg, h: headersOf(msg) })).filter(({ h }) => (h.to ?? "").toLowerCase().includes(me) && !looksAutomated(h)).map(({ msg, h }) => ({
       id: msg.id,
       from: h.from ?? "",

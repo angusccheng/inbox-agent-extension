@@ -87247,11 +87247,11 @@ var State = Annotation.Root({
   // final sorted list (from collect)
 });
 var URGENCY_ORDER = { high: 0, normal: 1, low: 2 };
-function buildRepliesGraph({ model, findEmails, readEmail, loadVerdicts: loadVerdicts2, saveVerdicts: saveVerdicts2 }) {
+function buildRepliesGraph({ model, findEmails, readEmail, loadVerdicts: loadVerdicts3, saveVerdicts: saveVerdicts3 }) {
   const checker = model.withStructuredOutput(ReplyCheck, { name: "reply_check", method: "jsonSchema" });
   const prompt = PROMPT.replace("{today}", (/* @__PURE__ */ new Date()).toDateString());
   async function fetch2() {
-    const [emails, verdicts] = await Promise.all([findEmails(), loadVerdicts2()]);
+    const [emails, verdicts] = await Promise.all([findEmails(), loadVerdicts3()]);
     return { emails, verdicts };
   }
   function fanOut(state) {
@@ -87278,7 +87278,7 @@ ${body}`]
   async function collect(state) {
     const verdicts = { ...state.verdicts };
     for (const r of state.results) if (!r.error) verdicts[r.id] = r;
-    await saveVerdicts2(verdicts, state.emails.map((e) => e.id));
+    await saveVerdicts3(verdicts, state.emails.map((e) => e.id));
     const errors = Object.fromEntries(state.results.filter((r) => r.error).map((r) => [r.id, r.error]));
     const list = state.emails.map((email3) => ({
       email: email3,
@@ -87290,6 +87290,20 @@ ${body}`]
     return { list };
   }
   return new StateGraph(State).addNode("fetch", fetch2).addNode("check", check2).addNode("collect", collect).addEdge(START, "fetch").addConditionalEdges("fetch", fanOut, ["check", "collect"]).addEdge("check", "collect").addEdge("collect", END).compile();
+}
+
+// src/shared/concurrency.js
+async function mapLimit(items, limit2, fn) {
+  const results = new Array(items.length);
+  let i = 0;
+  async function worker() {
+    while (i < items.length) {
+      const idx = i++;
+      results[idx] = await fn(items[idx]);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit2, items.length) }, worker));
+  return results;
 }
 
 // src/features/replies/source.js
@@ -87318,7 +87332,7 @@ async function findDirectUnread(settings, { interactive = true } = {}) {
   const refs = (await get(`/messages?${params}`)).messages ?? [];
   const headerNames = ["From", "To", "Cc", "Subject", "Date", "List-Unsubscribe", "List-Id", "Precedence", "Auto-Submitted"];
   const query = "format=metadata&" + headerNames.map((n3) => `metadataHeaders=${n3}`).join("&");
-  const msgs = await Promise.all(refs.map((r) => get(`/messages/${r.id}?${query}`)));
+  const msgs = await mapLimit(refs, 5, (r) => get(`/messages/${r.id}?${query}`));
   return msgs.map((msg) => ({ msg, h: headersOf2(msg) })).filter(({ h }) => (h.to ?? "").toLowerCase().includes(me) && !looksAutomated(h)).map(({ msg, h }) => ({
     id: msg.id,
     from: h.from ?? "",
@@ -87654,6 +87668,211 @@ async function openAlumniSearch(linkedinSchool, { company }) {
   await chrome.windows.update((await chrome.tabs.get(tab.id)).windowId, { focused: true });
 }
 
+// src/features/jobs/sync.js
+var GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me";
+var SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets";
+var LAST_SYNC_KEY = "jobsSyncLastRun";
+var VERDICTS_KEY = "jobsSyncVerdicts";
+var REVIEW_KEY = "jobsSyncReview";
+var MAX_EMAILS2 = 40;
+var MAX_PARALLEL2 = 3;
+var DEFAULT_LOOKBACK_DAYS = 60;
+var SEARCH_TERMS = [
+  '"thank you for applying"',
+  '"application received"',
+  '"we have received your application"',
+  '"next steps"',
+  '"move forward"',
+  '"online assessment"',
+  '"assessment"',
+  '"interview"',
+  '"unfortunately"',
+  '"not moving forward"',
+  '"regret to inform"',
+  '"offer"',
+  '"congratulations"',
+  '"reviewing your"',
+  '"under review"'
+];
+async function lastSyncRun() {
+  return (await chrome.storage.local.get(LAST_SYNC_KEY))[LAST_SYNC_KEY] ?? 0;
+}
+async function loadVerdicts2() {
+  return (await chrome.storage.local.get(VERDICTS_KEY))[VERDICTS_KEY] ?? {};
+}
+async function saveVerdicts2(v) {
+  await chrome.storage.local.set({ [VERDICTS_KEY]: v });
+}
+async function loadReview() {
+  return (await chrome.storage.local.get(REVIEW_KEY))[REVIEW_KEY] ?? [];
+}
+async function saveReview(list) {
+  await chrome.storage.local.set({ [REVIEW_KEY]: list });
+}
+async function dismissReview(messageId) {
+  await saveReview((await loadReview()).filter((r) => r.messageId !== messageId));
+}
+function headersOf3(msg) {
+  const out = {};
+  for (const h of msg.payload?.headers ?? []) out[h.name.toLowerCase()] = h.value;
+  return out;
+}
+function decodeEntities2(s) {
+  return s.replace(/&#(\d+);/g, (_, n3) => String.fromCharCode(Number(n3))).replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+}
+function normCompany(s) {
+  return (s ?? "").toLowerCase().replace(/[.,]/g, "").replace(/\b(inc|llc|corp|corporation|co|ltd|company)\b/g, "").replace(/\s+/g, " ").trim();
+}
+function companiesMatch(a, b) {
+  const na = normCompany(a);
+  const nb = normCompany(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  const [shorter, longer] = na.length <= nb.length ? [na, nb] : [nb, na];
+  return shorter.length >= 3 && longer.includes(shorter);
+}
+async function findCandidateEmails(settings, sinceMs) {
+  const get = (path3) => googleFetch(settings.clientId, GMAIL_API + path3, {});
+  const days = Math.max(1, Math.ceil((Date.now() - sinceMs) / 864e5)) || DEFAULT_LOOKBACK_DAYS;
+  const query = `in:inbox newer_than:${days}d (${SEARCH_TERMS.join(" OR ")}) -category:promotions -category:social`;
+  const params = new URLSearchParams({ q: query, maxResults: String(MAX_EMAILS2) });
+  const refs = (await get(`/messages?${params}`)).messages ?? [];
+  const headerNames = ["From", "Subject", "Date"];
+  const hq = "format=metadata&" + headerNames.map((n3) => `metadataHeaders=${n3}`).join("&");
+  const msgs = await mapLimit(refs, MAX_PARALLEL2, (r) => get(`/messages/${r.id}?${hq}`));
+  return msgs.map((msg) => {
+    const h = headersOf3(msg);
+    return { id: msg.id, from: h.from ?? "", subject: h.subject ?? "", date: h.date ?? "", snippet: decodeEntities2(msg.snippet ?? "") };
+  });
+}
+var Classification = object({
+  isJobRelated: boolean2().describe("True if this is about a job application the user submitted."),
+  company: string2().optional().describe("The hiring company's name, if identifiable."),
+  category: _enum2(["confirmation", "interview_invite", "waiting_results", "offer", "rejection", "other"]).describe(
+    "confirmation = application received; interview_invite = invited to an interview or asked to take an assessment/OA; waiting_results = thanks for completing an interview/assessment, we're reviewing it; offer = a job offer; rejection = not moving forward; other = anything else."
+  ),
+  confidence: _enum2(["high", "low"]).describe("low if you're guessing at the company or category.")
+});
+async function classifyEmail(model, email3) {
+  const classifier = model.withStructuredOutput(Classification, { name: "job_email_classification", method: "jsonSchema" });
+  return classifier.invoke([
+    [
+      "system",
+      "You read one email and decide if it's about a job application the user submitted, which company it's from, and what stage it reflects."
+    ],
+    ["human", `From: ${email3.from}
+Subject: ${email3.subject}
+
+${email3.snippet}`]
+  ]);
+}
+var COLOR = {
+  pending: { red: 1, green: 0.8980392, blue: 0.6 },
+  interview_invite: { red: 0.6, green: 1, blue: 1 },
+  waiting_results: { red: 0.6, green: 0, blue: 1 },
+  offer: { red: 0.7137, green: 0.8431, blue: 0.6588 },
+  rejection: { red: 0.91764706, green: 0.6, blue: 0.6 }
+};
+var RANK = { pending: 0, confirmation: 0, interview_invite: 1, waiting_results: 2, offer: 3, rejection: 3 };
+var LABEL = { pending: "Applied", interview_invite: "Interview", waiting_results: "Waiting on results", offer: "Offer", rejection: "Rejected" };
+function colorKeyOf(color2) {
+  if (!color2) return "pending";
+  const near = (a, b) => Math.abs(a - b) < 0.02;
+  for (const [key, c] of Object.entries(COLOR)) {
+    if (near(color2.red ?? 0, c.red) && near(color2.green ?? 0, c.green) && near(color2.blue ?? 0, c.blue)) return key;
+  }
+  return "pending";
+}
+async function loadStatusColors(settings, tracker) {
+  const statusCol = tracker.headers.findIndex((h) => /status/i.test(h));
+  if (statusCol < 0 || !tracker.rows.length) return [];
+  const colLetter = String.fromCharCode(65 + statusCol);
+  const range = `'${tracker.title.replace(/'/g, "''")}'!${colLetter}2:${colLetter}${tracker.rows.length + 1}`;
+  const data = await googleFetch(
+    settings.clientId,
+    `${SHEETS_API}/${tracker.spreadsheetId}?ranges=${encodeURIComponent(range)}&fields=sheets.data.rowData.values.userEnteredFormat.backgroundColor`,
+    {}
+  );
+  const rowData = data.sheets?.[0]?.data?.[0]?.rowData ?? [];
+  return rowData.map((r) => colorKeyOf(r.values?.[0]?.userEnteredFormat?.backgroundColor));
+}
+async function writeStatus(settings, tracker, rowIndex0, category) {
+  const statusCol = tracker.headers.findIndex((h) => /status/i.test(h));
+  if (statusCol < 0) return;
+  await googleFetch(settings.clientId, `${SHEETS_API}/${tracker.spreadsheetId}:batchUpdate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      requests: [
+        {
+          updateCells: {
+            range: {
+              sheetId: tracker.sheetId,
+              startRowIndex: rowIndex0 + 1,
+              endRowIndex: rowIndex0 + 2,
+              startColumnIndex: statusCol,
+              endColumnIndex: statusCol + 1
+            },
+            rows: [{ values: [{ userEnteredValue: { stringValue: LABEL[category] }, userEnteredFormat: { backgroundColor: COLOR[category] } }] }],
+            fields: "userEnteredValue,userEnteredFormat.backgroundColor"
+          }
+        }
+      ]
+    })
+  });
+}
+async function syncFromInbox(settings, model) {
+  const tracker = await loadTracker(settings);
+  const nameCol = tracker.headers.findIndex((h) => /name|company/i.test(h));
+  if (nameCol < 0) throw new Error("Tracker sheet needs a Name/Company column.");
+  const since = await lastSyncRun();
+  const emails = await findCandidateEmails(settings, since || Date.now() - DEFAULT_LOOKBACK_DAYS * 864e5);
+  const verdicts = await loadVerdicts2();
+  const fresh = emails.filter((e) => !verdicts[e.id]);
+  const classified = await mapLimit(fresh, MAX_PARALLEL2, async (email3) => {
+    try {
+      return { email: email3, verdict: await classifyEmail(model, email3) };
+    } catch {
+      return { email: email3, verdict: null };
+    }
+  });
+  for (const { email: email3, verdict } of classified) if (verdict) verdicts[email3.id] = verdict;
+  await saveVerdicts2(verdicts);
+  const statusColors = await loadStatusColors(settings, tracker);
+  const review = await loadReview();
+  const reviewIds = new Set(review.map((r) => r.messageId));
+  const changes = [];
+  for (const email3 of emails) {
+    const verdict = verdicts[email3.id];
+    if (!verdict || !verdict.isJobRelated || verdict.category === "other" || verdict.category === "confirmation") continue;
+    if (reviewIds.has(email3.id)) continue;
+    const flag = (reason) => review.push({ messageId: email3.id, subject: email3.subject, from: email3.from, date: email3.date, company: verdict.company, category: verdict.category, reason });
+    if (verdict.confidence === "low" || !verdict.company) {
+      flag("Low confidence");
+      continue;
+    }
+    const matches2 = tracker.rows.map((row, i2) => ({ row, i: i2 })).filter(({ row }) => companiesMatch(row[nameCol], verdict.company));
+    if (matches2.length === 0) {
+      flag("No matching row \u2014 possible new application");
+      continue;
+    }
+    if (matches2.length > 1) {
+      flag(`${matches2.length} rows match "${verdict.company}"`);
+      continue;
+    }
+    const { i } = matches2[0];
+    const prevKey = statusColors[i] ?? "pending";
+    if ((RANK[prevKey] ?? 0) >= 3) continue;
+    if (verdict.category === prevKey) continue;
+    await writeStatus(settings, tracker, i, verdict.category);
+    statusColors[i] = verdict.category;
+    changes.push({ company: tracker.rows[i][nameCol], from: LABEL[prevKey] ?? prevKey, to: LABEL[verdict.category] });
+  }
+  await saveReview(review);
+  await chrome.storage.local.set({ [LAST_SYNC_KEY]: Date.now() });
+  return { updatedCount: changes.length, changes, reviewCount: review.length };
+}
+
 // src/features/jobs/index.js
 var MAX_PAGE_CHARS = 6e3;
 var jobs_default = {
@@ -87665,15 +87884,19 @@ var jobs_default = {
       html(`<div class="toolbar">
         <button type="button" class="add-job-btn primary">Add this job</button>
         <button type="button" class="alumni-btn">Find alumni</button>
+        <button type="button" class="sync-btn">Sync from inbox</button>
         <span class="jobs-status"></span>
       </div>`),
-      html(`<div class="jobs-body"></div>`)
+      html(`<div class="jobs-body"></div>`),
+      html(`<div class="jobs-review"></div>`)
     );
     const els2 = {
       addJob: container.querySelector(".add-job-btn"),
       alumni: container.querySelector(".alumni-btn"),
+      sync: container.querySelector(".sync-btn"),
       status: container.querySelector(".jobs-status"),
-      body: container.querySelector(".jobs-body")
+      body: container.querySelector(".jobs-body"),
+      review: container.querySelector(".jobs-review")
     };
     let running = false;
     function setStatus2(text, isError3 = false) {
@@ -87684,6 +87907,27 @@ var jobs_default = {
       running = value;
       els2.addJob.disabled = value;
       els2.alumni.disabled = value;
+      els2.sync.disabled = value;
+    }
+    async function renderReview() {
+      const review = await loadReview();
+      els2.review.innerHTML = "";
+      if (!review.length) return;
+      els2.review.append(html(`<h2>Needs review \xB7 ${review.length}</h2>`));
+      const ul = html(`<ul class="review-list"></ul>`);
+      for (const item of review) {
+        const li = html(`<li class="review-item">
+          <div class="review-top"><span class="who">${escapeHtml2(item.company || item.from)}</span><span class="reason">${escapeHtml2(item.reason)}</span></div>
+          <div class="subject">${escapeHtml2(item.subject)}</div>
+          <button type="button" class="dismiss-btn secondary">Dismiss</button>
+        </li>`);
+        li.querySelector(".dismiss-btn").addEventListener("click", async () => {
+          await dismissReview(item.messageId);
+          renderReview();
+        });
+        ul.append(li);
+      }
+      els2.review.append(ul);
     }
     async function extractCurrentJob() {
       setStatus2("Reading this tab\u2026");
@@ -87770,8 +88014,31 @@ var jobs_default = {
         setRunning(false);
       }
     }
+    async function onSync() {
+      if (running) return;
+      if (!app2.settings.geminiKey) return setStatus2("Add your Gemini API key in Settings first.", true);
+      if (!app2.settings.jobsSheetUrl) return setStatus2("Add your job tracker sheet's URL in Settings first.", true);
+      setRunning(true);
+      els2.body.innerHTML = "";
+      try {
+        setStatus2("Scanning your inbox\u2026");
+        const result = await syncFromInbox(app2.settings, makeModel(app2.settings));
+        setStatus2("");
+        const parts = [`+${result.updatedCount} updated`];
+        if (result.reviewCount) parts.push(`${result.reviewCount} to review`);
+        els2.body.innerHTML = `<p class="success">${parts.join(", ")}.${result.changes.length ? "<br>" + result.changes.map((c) => `${escapeHtml2(c.company)}: ${escapeHtml2(c.from)} \u2192 ${escapeHtml2(c.to)}`).join("<br>") : ""}</p>`;
+        await renderReview();
+      } catch (err) {
+        reportError(err);
+        setStatus2(errorMessage(err), true);
+      } finally {
+        setRunning(false);
+      }
+    }
     els2.addJob.addEventListener("click", addThisJob);
     els2.alumni.addEventListener("click", onFindAlumni);
+    els2.sync.addEventListener("click", onSync);
+    renderReview();
     return {};
   }
 };

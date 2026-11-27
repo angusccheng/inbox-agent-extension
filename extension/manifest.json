@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Inbox Assistant",
-  "version": "2.4.0",
-  "description": "Ask about your Gmail in plain English, see which emails need a reply, track job applications, find alumni, and add calendar events. Read-only email access.",
+  "version": "2.5.0",
+  "description": "Ask about your Gmail in plain English, see which emails need a reply, track job applications, find alumni, sync status from your inbox, and add calendar events. Read-only email access.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAk6Tm0iGWOq7VratNtL+2fkbLD3OvPZvWN+EB9g606fYNCyyngPsHbZphD21DSMpymJwiSvGf5Qj6uzrwE7/jUgfy3aSPeYHgIFRQZRnxvGnHeYb+l21SY2p9jDBEIqfBclFAd3rsCgd6La9sJmEqJz9YEwflcpNHZTf8Ks3ypzfxLC/ufzdVS++sBdLyRFrXf4EphFFvWYJXXtdA8NHQTuJ+XYkXEpzjtY7OeRIUsMtmG/hF17DVByTR4YT7hViwwUCNbtl903ROYnNh39dBcFxRNufoYnjqq/3guGcjwRoc3iNq3luf05SP0h6LAzheUm0odUYQna5jce+j2fdKQwIDAQAB",
   "permissions": [
     "sidePanel",
