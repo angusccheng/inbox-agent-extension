@@ -7,12 +7,13 @@
 import ask from "./features/ask/index.js";
 import replies from "./features/replies/index.js";
 import jobs from "./features/jobs/index.js";
+import calendar from "./features/calendar/index.js";
 import { loadSettings, saveSettings, BUILT_IN_CLIENT_ID } from "./shared/settings.js";
 import { getToken, signOut, redirectUrl } from "./shared/auth.js";
 import { ChromeStorageSaver } from "./shared/checkpointer.js";
 import { reportError, errorMessage } from "./shared/errors.js";
 
-const FEATURES = [ask, replies, jobs];
+const FEATURES = [ask, replies, jobs, calendar];
 
 const $ = (id) => document.getElementById(id);
 const els = {

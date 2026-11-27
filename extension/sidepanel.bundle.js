@@ -87776,6 +87776,310 @@ var jobs_default = {
   }
 };
 
+// src/features/calendar/extract.js
+var Extraction2 = object({
+  title: string2().describe("A short event title."),
+  start: string2().describe("Start date-time, local to the user's time zone, as YYYY-MM-DDTHH:mm:ss (no offset). Date-only (YYYY-MM-DD) if allDay."),
+  end: string2().describe("End date-time, same format as start. If no end is stated, 1 hour after start (or the next day if allDay)."),
+  allDay: boolean2().describe("True for an all-day event with no specific time (a holiday, a trip)."),
+  location: string2().optional().describe("Address or place name, if any."),
+  description: string2().optional().describe("Any other relevant details, kept short."),
+  zoneNote: string2().optional().describe(
+    "Only set if the source stated a different time zone than the user's own (e.g. '3 PM PT' while the user is in Eastern): a short note showing both, like '3:00 PM PT (6:00 PM your time)'. Otherwise leave unset."
+  )
+});
+var PROMPT3 = `You read a description of an event (an email, a web page, or something the user
+typed) and extract calendar event details.
+Today is {today} ({weekday}). The user's time zone is {tz} \u2014 write start/end in that zone's local
+wall-clock time, with no UTC offset.
+Resolve relative dates ("Friday", "next Tuesday") against today.
+If the source states a different time zone than the user's own (e.g. "3 PM PT"), convert start/end
+into the user's zone, and set zoneNote to show both times. Otherwise leave zoneNote unset.
+If no end time is given, make the event 1 hour long.`;
+async function extractEvent(model, { text, userTimeZone: userTimeZone2 }) {
+  const extractor = model.withStructuredOutput(Extraction2, { name: "calendar_event", method: "jsonSchema" });
+  const now = /* @__PURE__ */ new Date();
+  const prompt = PROMPT3.replace("{today}", now.toDateString()).replace("{weekday}", now.toLocaleDateString(void 0, { weekday: "long" })).replace("{tz}", userTimeZone2);
+  return extractor.invoke([
+    ["system", prompt],
+    ["human", (text || "").slice(0, 6e3)]
+  ]);
+}
+
+// src/features/calendar/calendarApi.js
+var API4 = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+function toGoogleTime(value, allDay, timeZone) {
+  if (allDay) return { date: value };
+  const dateTime = /T\d{2}:\d{2}$/.test(value) ? `${value}:00` : value;
+  return { dateTime, timeZone };
+}
+async function listConflicts(settings, event) {
+  if (event.allDay) return [];
+  const params = new URLSearchParams({
+    timeMin: new Date(event.start).toISOString(),
+    timeMax: new Date(event.end).toISOString(),
+    singleEvents: "true",
+    orderBy: "startTime"
+  });
+  const { items = [] } = await googleFetch(settings.clientId, `${API4}?${params}`, {});
+  return items.map((e) => ({
+    summary: e.summary || "(untitled)",
+    start: e.start?.dateTime || e.start?.date,
+    end: e.end?.dateTime || e.end?.date
+  }));
+}
+function buildReminders(event) {
+  if (!event.reminderMode || event.reminderMode === "default") return void 0;
+  if (event.reminderMode === "none") return { useDefault: false, overrides: [] };
+  return {
+    useDefault: false,
+    overrides: (event.reminders || []).map((r) => ({ method: r.method, minutes: Number(r.minutes) }))
+  };
+}
+async function insertEvent(settings, event, userTimeZone2) {
+  const attendees = (event.guests || "").split(",").map((s) => s.trim()).filter(Boolean).map((email3) => ({ email: email3 }));
+  const body = {
+    summary: event.title,
+    location: event.location || void 0,
+    description: event.description || void 0,
+    start: toGoogleTime(event.start, event.allDay, userTimeZone2),
+    end: toGoogleTime(event.end, event.allDay, userTimeZone2),
+    reminders: buildReminders(event),
+    attendees: attendees.length ? attendees : void 0
+  };
+  const params = attendees.length ? "?sendUpdates=all" : "";
+  return googleFetch(settings.clientId, `${API4}${params}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+}
+
+// src/features/calendar/index.js
+var PENDING_KEY = "calendarPendingEvent";
+var MAX_PAGE_CHARS2 = 6e3;
+var UNIT_MINUTES = { minutes: 1, hours: 60, days: 1440, weeks: 10080 };
+function userTimeZone() {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+var calendar_default = {
+  id: "calendar",
+  title: "Calendar",
+  mount(container, app2) {
+    container.classList.add("calendar");
+    container.append(
+      html(`<div class="toolbar">
+        <button type="button" class="use-page-btn">Use this page</button>
+        <button type="button" class="add-event-btn primary">Add to calendar</button>
+        <span class="calendar-status"></span>
+      </div>`),
+      html(`<textarea class="event-text" rows="4" placeholder="Paste an email, or type something like &quot;dinner with Dan Friday at 7 at Joe's&quot;"></textarea>`),
+      html(`<div class="calendar-body"></div>`)
+    );
+    const els2 = {
+      usePage: container.querySelector(".use-page-btn"),
+      addEvent: container.querySelector(".add-event-btn"),
+      status: container.querySelector(".calendar-status"),
+      text: container.querySelector(".event-text"),
+      body: container.querySelector(".calendar-body")
+    };
+    let running = false;
+    function setStatus2(text, isError3 = false) {
+      els2.status.textContent = text;
+      els2.status.classList.toggle("error", isError3);
+    }
+    function renderConfirm(event, conflicts) {
+      els2.body.innerHTML = "";
+      const card = html(`<div class="event-card">
+        <label>Title <input class="title" type="text"></label>
+        <label class="checkbox"><input class="all-day" type="checkbox"> All day</label>
+        <label>Start <input class="start" type="text"></label>
+        <label>End <input class="end" type="text"></label>
+        <label>Location <input class="location" type="text"></label>
+        <label>Description <textarea class="description" rows="3"></textarea></label>
+        <label>Notifications
+          <select class="reminder-mode">
+            <option value="default">Default</option>
+            <option value="none">None</option>
+            <option value="custom">Custom</option>
+          </select>
+        </label>
+        <div class="reminder-list"></div>
+        <button type="button" class="add-reminder-btn secondary" hidden>+ Add notification</button>
+        <label>Guests <span class="hint">(comma-separated emails, optional)</span>
+          <input class="guests" type="text" placeholder="dan@example.com, ...">
+        </label>
+        ${event.zoneNote ? `<p class="zone-note">${event.zoneNote}</p>` : ""}
+        <p class="conflict-warning" ${conflicts.length ? "" : "hidden"}></p>
+        <div class="row">
+          <button type="button" class="add-btn primary">${conflicts.length ? "Add anyway" : "Add"}</button>
+          <button type="button" class="cancel-btn secondary">Cancel</button>
+        </div>
+      </div>`);
+      const els22 = {
+        title: card.querySelector(".title"),
+        allDay: card.querySelector(".all-day"),
+        start: card.querySelector(".start"),
+        end: card.querySelector(".end"),
+        location: card.querySelector(".location"),
+        description: card.querySelector(".description"),
+        reminderMode: card.querySelector(".reminder-mode"),
+        reminderList: card.querySelector(".reminder-list"),
+        addReminder: card.querySelector(".add-reminder-btn"),
+        guests: card.querySelector(".guests")
+      };
+      let reminders = Array.isArray(event.reminders) && event.reminders.length ? event.reminders.map((r) => ({ ...r })) : [{ method: "popup", amount: 30, unit: "minutes" }];
+      function renderReminderRows() {
+        els22.reminderList.innerHTML = "";
+        const show = els22.reminderMode.value === "custom";
+        els22.reminderList.hidden = !show;
+        els22.addReminder.hidden = !show;
+        if (!show) return;
+        reminders.forEach((r, i) => {
+          const row = html(`<div class="reminder-row">
+            <select class="method">
+              <option value="popup">Notification</option>
+              <option value="email">Email</option>
+            </select>
+            <input class="amount" type="number" min="0" step="1">
+            <select class="unit">
+              <option value="minutes">minutes</option>
+              <option value="hours">hours</option>
+              <option value="days">days</option>
+              <option value="weeks">weeks</option>
+            </select>
+            <span class="hint">before</span>
+            <button type="button" class="remove-reminder secondary">\u2715</button>
+          </div>`);
+          row.querySelector(".method").value = r.method;
+          row.querySelector(".amount").value = r.amount;
+          row.querySelector(".unit").value = r.unit;
+          row.querySelector(".method").addEventListener("change", (e) => reminders[i].method = e.target.value);
+          row.querySelector(".amount").addEventListener("input", (e) => reminders[i].amount = e.target.value);
+          row.querySelector(".unit").addEventListener("change", (e) => reminders[i].unit = e.target.value);
+          row.querySelector(".remove-reminder").addEventListener("click", () => {
+            reminders.splice(i, 1);
+            if (!reminders.length) reminders.push({ method: "popup", amount: 30, unit: "minutes" });
+            renderReminderRows();
+          });
+          els22.reminderList.append(row);
+        });
+      }
+      els22.reminderMode.value = event.reminderMode ?? "default";
+      renderReminderRows();
+      els22.reminderMode.addEventListener("change", renderReminderRows);
+      els22.addReminder.addEventListener("click", () => {
+        reminders.push({ method: "popup", amount: 10, unit: "minutes" });
+        renderReminderRows();
+      });
+      function setDateInputType(allDay) {
+        els22.start.type = els22.end.type = allDay ? "date" : "datetime-local";
+      }
+      function fillDates(allDay) {
+        els22.start.value = event.start.slice(0, allDay ? 10 : 16);
+        els22.end.value = event.end.slice(0, allDay ? 10 : 16);
+      }
+      els22.title.value = event.title;
+      els22.allDay.checked = Boolean(event.allDay);
+      setDateInputType(event.allDay);
+      fillDates(event.allDay);
+      els22.location.value = event.location ?? "";
+      els22.description.value = event.description ?? "";
+      els22.allDay.addEventListener("change", () => {
+        setDateInputType(els22.allDay.checked);
+        const start = els22.allDay.checked ? els22.start.value || event.start.slice(0, 10) : `${els22.start.value || event.start.slice(0, 10)}T09:00`;
+        const end = els22.allDay.checked ? els22.end.value || event.end.slice(0, 10) : `${els22.end.value || event.end.slice(0, 10)}T10:00`;
+        els22.start.value = els22.allDay.checked ? start.slice(0, 10) : start;
+        els22.end.value = els22.allDay.checked ? end.slice(0, 10) : end;
+      });
+      if (conflicts.length) {
+        card.querySelector(".conflict-warning").textContent = `Overlaps with ${conflicts.map(
+          (c) => `${c.summary} (${new Date(c.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}\u2013${new Date(
+            c.end
+          ).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })})`
+        ).join(", ")}`;
+      }
+      card.querySelector(".cancel-btn").addEventListener("click", async () => {
+        await chrome.storage.local.remove(PENDING_KEY);
+        els2.body.innerHTML = `<p class="hint">Cancelled.</p>`;
+      });
+      card.querySelector(".add-btn").addEventListener("click", async () => {
+        card.querySelectorAll("button").forEach((b) => b.disabled = true);
+        try {
+          const edited = {
+            ...event,
+            title: els22.title.value.trim(),
+            allDay: els22.allDay.checked,
+            start: els22.start.value,
+            end: els22.end.value,
+            location: els22.location.value.trim(),
+            description: els22.description.value.trim(),
+            reminderMode: els22.reminderMode.value,
+            reminders: reminders.map((r) => ({ method: r.method, minutes: Number(r.amount) * UNIT_MINUTES[r.unit] })),
+            guests: els22.guests.value.trim()
+          };
+          await insertEvent(app2.settings, edited, userTimeZone());
+          await chrome.storage.local.remove(PENDING_KEY);
+          els2.body.innerHTML = `<p class="success">Added to your calendar. <a href="https://calendar.google.com/calendar/" target="_blank" rel="noopener">Open calendar</a></p>`;
+        } catch (err) {
+          reportError(err);
+          setStatus2(errorMessage(err), true);
+          card.querySelectorAll("button").forEach((b) => b.disabled = false);
+        }
+      });
+      els2.body.append(card);
+    }
+    async function addToCalendar() {
+      if (running) return;
+      const text = els2.text.value.trim();
+      if (!text) return setStatus2("Paste some text, or click Use this page, first.", true);
+      if (!app2.settings.geminiKey) return setStatus2("Add your Gemini API key in Settings first.", true);
+      running = true;
+      els2.addEvent.disabled = true;
+      els2.body.innerHTML = "";
+      try {
+        setStatus2("Reading the event\u2026");
+        const event = await extractEvent(makeModel(app2.settings), { text, userTimeZone: userTimeZone() });
+        setStatus2("Checking your calendar\u2026");
+        const conflicts = await listConflicts(app2.settings, event);
+        await chrome.storage.local.set({ [PENDING_KEY]: { event, conflicts } });
+        setStatus2("");
+        renderConfirm(event, conflicts);
+      } catch (err) {
+        reportError(err);
+        setStatus2(errorMessage(err), true);
+      } finally {
+        running = false;
+        els2.addEvent.disabled = false;
+      }
+    }
+    async function usePage() {
+      try {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (!tab?.id) return;
+        const [{ result }] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: () => document.body?.innerText ?? ""
+        });
+        els2.text.value = result.slice(0, MAX_PAGE_CHARS2);
+      } catch (err) {
+        reportError(err);
+        setStatus2(errorMessage(err), true);
+      }
+    }
+    els2.usePage.addEventListener("click", usePage);
+    els2.addEvent.addEventListener("click", addToCalendar);
+    return {
+      async onShow() {
+        if (!els2.body.innerHTML) {
+          const { [PENDING_KEY]: pending } = await chrome.storage.local.get(PENDING_KEY);
+          if (pending) renderConfirm(pending.event, pending.conflicts);
+        }
+      }
+    };
+  }
+};
+
 // src/shared/settings.js
 var BUILT_IN_CLIENT_ID = "629021325380-o8m2nj6kjtab9dj41obj87qqctt0p62f.apps.googleusercontent.com";
 var DEFAULTS = {
@@ -87896,7 +88200,7 @@ var ChromeStorageSaver = class extends MemorySaver {
 };
 
 // src/sidepanel.js
-var FEATURES = [ask_default, replies_default, jobs_default];
+var FEATURES = [ask_default, replies_default, jobs_default, calendar_default];
 var $ = (id) => document.getElementById(id);
 var els = {
   settings: $("settings"),
