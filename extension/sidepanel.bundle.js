@@ -83884,13 +83884,19 @@ async function googleFetch(clientId, url2, options = {}, { interactive = true } 
 }
 
 // src/features/calendar/calendarApi.js
-var API = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+var eventsApi = (calendarId) => `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`;
+var CALENDAR_LIST_API = "https://www.googleapis.com/calendar/v3/users/me/calendarList";
 function toGoogleTime(value, allDay, timeZone) {
   if (allDay) return { date: value };
   const dateTime = /T\d{2}:\d{2}$/.test(value) ? `${value}:00` : value;
   return { dateTime, timeZone };
 }
-async function listConflicts(settings, event) {
+async function listCalendars(settings) {
+  const params = new URLSearchParams({ minAccessRole: "writer", fields: "items(id,summary,primary)" });
+  const { items = [] } = await googleFetch(settings.clientId, `${CALENDAR_LIST_API}?${params}`, {});
+  return items.map((c) => ({ id: c.id, summary: c.summary || c.id, primary: Boolean(c.primary) })).sort((a, b) => (b.primary ? 1 : 0) - (a.primary ? 1 : 0));
+}
+async function listConflicts(settings, event, calendarId = "primary") {
   if (event.allDay) return [];
   const params = new URLSearchParams({
     timeMin: new Date(event.start).toISOString(),
@@ -83898,7 +83904,7 @@ async function listConflicts(settings, event) {
     singleEvents: "true",
     orderBy: "startTime"
   });
-  const { items = [] } = await googleFetch(settings.clientId, `${API}?${params}`, {});
+  const { items = [] } = await googleFetch(settings.clientId, `${eventsApi(calendarId)}?${params}`, {});
   return items.map((e) => ({
     summary: e.summary || "(untitled)",
     start: e.start?.dateTime || e.start?.date,
@@ -83908,12 +83914,10 @@ async function listConflicts(settings, event) {
 function buildReminders(event) {
   if (!event.reminderMode || event.reminderMode === "default") return void 0;
   if (event.reminderMode === "none") return { useDefault: false, overrides: [] };
-  return {
-    useDefault: false,
-    overrides: (event.reminders || []).map((r) => ({ method: r.method, minutes: Number(r.minutes) }))
-  };
+  const overrides = (event.reminders || []).map((r) => ({ method: r.method, minutes: Math.round(Number(r.minutes)) })).filter((r) => Number.isFinite(r.minutes) && r.minutes >= 0 && r.minutes <= 40320).slice(0, 5);
+  return { useDefault: false, overrides };
 }
-async function insertEvent(settings, event, userTimeZone3) {
+async function insertEvent(settings, event, userTimeZone3, calendarId = "primary") {
   const attendees = (event.guests || "").split(",").map((s) => s.trim()).filter(Boolean).map((email3) => ({ email: email3 }));
   const body = {
     summary: event.title,
@@ -83925,7 +83929,7 @@ async function insertEvent(settings, event, userTimeZone3) {
     attendees: attendees.length ? attendees : void 0
   };
   const params = attendees.length ? "?sendUpdates=all" : "";
-  return googleFetch(settings.clientId, `${API}${params}`, {
+  return googleFetch(settings.clientId, `${eventsApi(calendarId)}${params}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body)
@@ -86737,7 +86741,7 @@ init_embeddings();
 init_chunk_array();
 
 // src/shared/gmail.js
-var API2 = "https://gmail.googleapis.com/gmail/v1/users/me";
+var API = "https://gmail.googleapis.com/gmail/v1/users/me";
 function decodeBase64Url(data) {
   const b64 = data.replace(/-/g, "+").replace(/_/g, "/");
   const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -86773,7 +86777,7 @@ var GmailBackend = class {
     this.clientId = clientId;
   }
   #get(path3, params = {}) {
-    const url2 = new URL(API2 + path3);
+    const url2 = new URL(API + path3);
     for (const [k, v] of Object.entries(params)) {
       (Array.isArray(v) ? v : [v]).forEach((x) => url2.searchParams.append(k, x));
     }
@@ -87440,7 +87444,7 @@ async function mapLimit(items, limit2, fn) {
 }
 
 // src/features/replies/source.js
-var API3 = "https://gmail.googleapis.com/gmail/v1/users/me";
+var API2 = "https://gmail.googleapis.com/gmail/v1/users/me";
 var DIRECT_UNREAD_QUERY = "is:unread in:inbox to:me newer_than:30d -category:promotions -category:social -category:updates -category:forums";
 var MAX_EMAILS = 25;
 var AUTOMATED_SENDER = /(no-?reply|do-?not-?reply|notifications?@|notify@|mailer-daemon|newsletter|alerts?@|updates?@|marketing@|news@|digest@|careers?@|recruiting@|talent@|jobs?@|applications?@|ta@|hr@|@[a-z0-9.-]*(myworkday|greenhouse|lever\.co|smartrecruiters|icims|taleo|successfactors|jobvite|workable|ashbyhq|bamboohr)\.)/i;
@@ -87459,7 +87463,7 @@ function decodeEntities(s) {
 }
 async function findDirectUnread(settings, { interactive = true } = {}) {
   if (settings.useSample) return new SampleBackend().directUnread();
-  const get = (path3) => googleFetch(settings.clientId, API3 + path3, {}, { interactive });
+  const get = (path3) => googleFetch(settings.clientId, API2 + path3, {}, { interactive });
   const me = (await get("/profile")).emailAddress.toLowerCase();
   const params = new URLSearchParams({ q: DIRECT_UNREAD_QUERY, maxResults: String(MAX_EMAILS) });
   const refs = (await get(`/messages?${params}`)).messages ?? [];
@@ -87677,7 +87681,7 @@ ${text || ""}`;
 }
 
 // src/features/jobs/sheet.js
-var API4 = "https://sheets.googleapis.com/v4/spreadsheets";
+var API3 = "https://sheets.googleapis.com/v4/spreadsheets";
 function parseSheetUrl(url2) {
   const idMatch = /\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/.exec(url2 || "");
   if (!idMatch) {
@@ -87690,7 +87694,7 @@ function quote(title) {
   return `'${title.replace(/'/g, "''")}'`;
 }
 async function sheetInfo(settings, spreadsheetId, gid) {
-  const meta3 = await googleFetch(settings.clientId, `${API4}/${spreadsheetId}?fields=sheets.properties`, {});
+  const meta3 = await googleFetch(settings.clientId, `${API3}/${spreadsheetId}?fields=sheets.properties`, {});
   const sheet = meta3.sheets.find((s) => s.properties.sheetId === gid) ?? meta3.sheets[0];
   return { title: sheet.properties.title, sheetId: sheet.properties.sheetId };
 }
@@ -87699,7 +87703,7 @@ async function loadTracker(settings) {
   const { spreadsheetId, gid } = parseSheetUrl(settings.jobsSheetUrl);
   const { title, sheetId } = await sheetInfo(settings, spreadsheetId, gid);
   const range = `${quote(title)}!A1:Z`;
-  const { values = [] } = await googleFetch(settings.clientId, `${API4}/${spreadsheetId}/values/${encodeURIComponent(range)}`, {});
+  const { values = [] } = await googleFetch(settings.clientId, `${API3}/${spreadsheetId}/values/${encodeURIComponent(range)}`, {});
   const [headers = [], ...rows] = values;
   return { spreadsheetId, sheetId, title, headers, rows };
 }
@@ -87724,7 +87728,7 @@ async function appendRow({ spreadsheetId, title }, settings, row) {
   const range = `${quote(title)}!A1`;
   const res = await googleFetch(
     settings.clientId,
-    `${API4}/${spreadsheetId}/values/${encodeURIComponent(range)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+    `${API3}/${spreadsheetId}/values/${encodeURIComponent(range)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ values: [row] }) }
   );
   const rowMatch = /![A-Z]+(\d+)/.exec(res?.updates?.updatedRange ?? "");
@@ -87735,7 +87739,7 @@ async function highlightStatus({ spreadsheetId, sheetId, headers }, settings, ro
   if (rowIndex == null) return;
   const statusCol = headers.findIndex((h) => /status/i.test(h));
   if (statusCol < 0) return;
-  await googleFetch(settings.clientId, `${API4}/${spreadsheetId}:batchUpdate`, {
+  await googleFetch(settings.clientId, `${API3}/${spreadsheetId}:batchUpdate`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -88302,6 +88306,7 @@ var jobs_default = {
 
 // src/features/calendar/index.js
 var PENDING_KEY = "calendarPendingEvent";
+var LAST_CALENDAR_KEY = "calendarLastCalendarId";
 var MAX_PAGE_CHARS2 = 6e3;
 var UNIT_MINUTES = { minutes: 1, hours: 60, days: 1440, weeks: 10080 };
 function userTimeZone2() {
@@ -88333,13 +88338,14 @@ var calendar_default = {
       els2.status.textContent = text;
       els2.status.classList.toggle("error", isError3);
     }
-    function renderConfirm(event, conflicts) {
+    async function renderConfirm(event, conflicts) {
       els2.body.innerHTML = "";
       const card = html(`<div class="event-card">
         <label>Title <input class="title" type="text"></label>
         <label class="checkbox"><input class="all-day" type="checkbox"> All day</label>
         <label>Start <input class="start" type="text"></label>
         <label>End <input class="end" type="text"></label>
+        <label>Calendar <select class="calendar-select"><option value="primary">Loading\u2026</option></select></label>
         <label>Location <input class="location" type="text"></label>
         <label>Description <textarea class="description" rows="3"></textarea></label>
         <label>Notifications
@@ -88366,6 +88372,7 @@ var calendar_default = {
         allDay: card.querySelector(".all-day"),
         start: card.querySelector(".start"),
         end: card.querySelector(".end"),
+        calendarSelect: card.querySelector(".calendar-select"),
         location: card.querySelector(".location"),
         description: card.querySelector(".description"),
         reminderMode: card.querySelector(".reminder-mode"),
@@ -88437,13 +88444,42 @@ var calendar_default = {
         els22.start.value = els22.allDay.checked ? start.slice(0, 10) : start;
         els22.end.value = els22.allDay.checked ? end.slice(0, 10) : end;
       });
-      if (conflicts.length) {
-        card.querySelector(".conflict-warning").textContent = `Overlaps with ${conflicts.map(
+      const addBtn = () => card.querySelector(".add-btn");
+      function renderConflicts(list) {
+        const warning = card.querySelector(".conflict-warning");
+        warning.hidden = !list.length;
+        addBtn().textContent = list.length ? "Add anyway" : "Add";
+        if (!list.length) return;
+        warning.textContent = `Overlaps with ${list.map(
           (c) => `${c.summary} (${new Date(c.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}\u2013${new Date(
             c.end
           ).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })})`
         ).join(", ")}`;
       }
+      renderConflicts(conflicts);
+      let calendarId = event.calendarId ?? (await chrome.storage.local.get(LAST_CALENDAR_KEY))[LAST_CALENDAR_KEY] ?? "primary";
+      try {
+        const calendars = await listCalendars(app2.settings);
+        els22.calendarSelect.innerHTML = "";
+        for (const c of calendars) {
+          const opt = html(`<option value="${c.id}">${c.primary ? "My calendar" : c.summary}</option>`);
+          els22.calendarSelect.append(opt);
+        }
+        els22.calendarSelect.value = calendars.some((c) => c.id === calendarId) ? calendarId : calendars[0]?.id ?? "primary";
+        calendarId = els22.calendarSelect.value;
+      } catch (err) {
+        reportError(err);
+        els22.calendarSelect.innerHTML = `<option value="primary">My calendar</option>`;
+      }
+      els22.calendarSelect.addEventListener("change", async () => {
+        calendarId = els22.calendarSelect.value;
+        if (els22.allDay.checked) return;
+        try {
+          renderConflicts(await listConflicts(app2.settings, { ...event, start: els22.start.value, end: els22.end.value, allDay: false }, calendarId));
+        } catch (err) {
+          reportError(err);
+        }
+      });
       card.querySelector(".cancel-btn").addEventListener("click", async () => {
         await chrome.storage.local.remove(PENDING_KEY);
         els2.body.innerHTML = `<p class="hint">Cancelled.</p>`;
@@ -88463,7 +88499,8 @@ var calendar_default = {
             reminders: reminders.map((r) => ({ method: r.method, minutes: Number(r.amount) * UNIT_MINUTES[r.unit] })),
             guests: els22.guests.value.trim()
           };
-          await insertEvent(app2.settings, edited, userTimeZone2());
+          await insertEvent(app2.settings, edited, userTimeZone2(), calendarId);
+          await chrome.storage.local.set({ [LAST_CALENDAR_KEY]: calendarId });
           await chrome.storage.local.remove(PENDING_KEY);
           els2.body.innerHTML = `<p class="success">Added to your calendar. <a href="https://calendar.google.com/calendar/" target="_blank" rel="noopener">Open calendar</a></p>`;
         } catch (err) {
@@ -88489,7 +88526,7 @@ var calendar_default = {
         const conflicts = await listConflicts(app2.settings, event);
         await chrome.storage.local.set({ [PENDING_KEY]: { event, conflicts } });
         setStatus2("");
-        renderConfirm(event, conflicts);
+        await renderConfirm(event, conflicts);
       } catch (err) {
         reportError(err);
         setStatus2(errorMessage(err), true);
@@ -88518,7 +88555,7 @@ var calendar_default = {
       async onShow() {
         if (!els2.body.innerHTML) {
           const { [PENDING_KEY]: pending } = await chrome.storage.local.get(PENDING_KEY);
-          if (pending) renderConfirm(pending.event, pending.conflicts);
+          if (pending) await renderConfirm(pending.event, pending.conflicts);
         }
       }
     };

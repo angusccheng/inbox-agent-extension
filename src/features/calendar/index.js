@@ -8,12 +8,13 @@
 // tab's confirm card — simpler, and it still survives closing and reopening the panel.
 
 import { extractEvent } from "./extract.js";
-import { listConflicts, insertEvent } from "./calendarApi.js";
+import { listConflicts, insertEvent, listCalendars } from "./calendarApi.js";
 import { makeModel } from "../../shared/model.js";
 import { reportError, errorMessage } from "../../shared/errors.js";
 import { html } from "../../shared/ui.js";
 
 const PENDING_KEY = "calendarPendingEvent";
+const LAST_CALENDAR_KEY = "calendarLastCalendarId";
 const MAX_PAGE_CHARS = 6000;
 const UNIT_MINUTES = { minutes: 1, hours: 60, days: 1440, weeks: 10080 };
 
@@ -50,13 +51,14 @@ export default {
       els.status.classList.toggle("error", isError);
     }
 
-    function renderConfirm(event, conflicts) {
+    async function renderConfirm(event, conflicts) {
       els.body.innerHTML = "";
       const card = html(`<div class="event-card">
         <label>Title <input class="title" type="text"></label>
         <label class="checkbox"><input class="all-day" type="checkbox"> All day</label>
         <label>Start <input class="start" type="text"></label>
         <label>End <input class="end" type="text"></label>
+        <label>Calendar <select class="calendar-select"><option value="primary">Loading…</option></select></label>
         <label>Location <input class="location" type="text"></label>
         <label>Description <textarea class="description" rows="3"></textarea></label>
         <label>Notifications
@@ -83,6 +85,7 @@ export default {
         allDay: card.querySelector(".all-day"),
         start: card.querySelector(".start"),
         end: card.querySelector(".end"),
+        calendarSelect: card.querySelector(".calendar-select"),
         location: card.querySelector(".location"),
         description: card.querySelector(".description"),
         reminderMode: card.querySelector(".reminder-mode"),
@@ -166,8 +169,13 @@ export default {
         els2.end.value = els2.allDay.checked ? end.slice(0, 10) : end;
       });
 
-      if (conflicts.length) {
-        card.querySelector(".conflict-warning").textContent = `Overlaps with ${conflicts
+      const addBtn = () => card.querySelector(".add-btn");
+      function renderConflicts(list) {
+        const warning = card.querySelector(".conflict-warning");
+        warning.hidden = !list.length;
+        addBtn().textContent = list.length ? "Add anyway" : "Add";
+        if (!list.length) return;
+        warning.textContent = `Overlaps with ${list
           .map(
             (c) =>
               `${c.summary} (${new Date(c.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}–${new Date(
@@ -176,6 +184,32 @@ export default {
           )
           .join(", ")}`;
       }
+      renderConflicts(conflicts);
+
+      // Which calendars the user can add to (their own + any shared ones they can edit).
+      let calendarId = event.calendarId ?? (await chrome.storage.local.get(LAST_CALENDAR_KEY))[LAST_CALENDAR_KEY] ?? "primary";
+      try {
+        const calendars = await listCalendars(app.settings);
+        els2.calendarSelect.innerHTML = "";
+        for (const c of calendars) {
+          const opt = html(`<option value="${c.id}">${c.primary ? "My calendar" : c.summary}</option>`);
+          els2.calendarSelect.append(opt);
+        }
+        els2.calendarSelect.value = calendars.some((c) => c.id === calendarId) ? calendarId : calendars[0]?.id ?? "primary";
+        calendarId = els2.calendarSelect.value;
+      } catch (err) {
+        reportError(err);
+        els2.calendarSelect.innerHTML = `<option value="primary">My calendar</option>`;
+      }
+      els2.calendarSelect.addEventListener("change", async () => {
+        calendarId = els2.calendarSelect.value;
+        if (els2.allDay.checked) return; // all-day events skip the overlap check
+        try {
+          renderConflicts(await listConflicts(app.settings, { ...event, start: els2.start.value, end: els2.end.value, allDay: false }, calendarId));
+        } catch (err) {
+          reportError(err);
+        }
+      });
 
       card.querySelector(".cancel-btn").addEventListener("click", async () => {
         await chrome.storage.local.remove(PENDING_KEY);
@@ -196,7 +230,8 @@ export default {
             reminders: reminders.map((r) => ({ method: r.method, minutes: Number(r.amount) * UNIT_MINUTES[r.unit] })),
             guests: els2.guests.value.trim(),
           };
-          await insertEvent(app.settings, edited, userTimeZone());
+          await insertEvent(app.settings, edited, userTimeZone(), calendarId);
+          await chrome.storage.local.set({ [LAST_CALENDAR_KEY]: calendarId });
           await chrome.storage.local.remove(PENDING_KEY);
           els.body.innerHTML = `<p class="success">Added to your calendar. <a href="https://calendar.google.com/calendar/" target="_blank" rel="noopener">Open calendar</a></p>`;
         } catch (err) {
@@ -225,7 +260,7 @@ export default {
 
         await chrome.storage.local.set({ [PENDING_KEY]: { event, conflicts } });
         setStatus("");
-        renderConfirm(event, conflicts);
+        await renderConfirm(event, conflicts);
       } catch (err) {
         reportError(err);
         setStatus(errorMessage(err), true);
@@ -257,7 +292,7 @@ export default {
       async onShow() {
         if (!els.body.innerHTML) {
           const { [PENDING_KEY]: pending } = await chrome.storage.local.get(PENDING_KEY);
-          if (pending) renderConfirm(pending.event, pending.conflicts);
+          if (pending) await renderConfirm(pending.event, pending.conflicts);
         }
       },
     };

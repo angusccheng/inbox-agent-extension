@@ -3,7 +3,8 @@
 
 import { googleFetch } from "../../shared/auth.js";
 
-const API = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+const eventsApi = (calendarId) => `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`;
+const CALENDAR_LIST_API = "https://www.googleapis.com/calendar/v3/users/me/calendarList";
 
 function toGoogleTime(value, allDay, timeZone) {
   if (allDay) return { date: value };
@@ -12,8 +13,17 @@ function toGoogleTime(value, allDay, timeZone) {
   return { dateTime, timeZone };
 }
 
-/** Events on primary that overlap the given (timed) event. All-day events skip this check. */
-export async function listConflicts(settings, event) {
+/** Calendars the user can add events to, primary first. */
+export async function listCalendars(settings) {
+  const params = new URLSearchParams({ minAccessRole: "writer", fields: "items(id,summary,primary)" });
+  const { items = [] } = await googleFetch(settings.clientId, `${CALENDAR_LIST_API}?${params}`, {});
+  return items
+    .map((c) => ({ id: c.id, summary: c.summary || c.id, primary: Boolean(c.primary) }))
+    .sort((a, b) => (b.primary ? 1 : 0) - (a.primary ? 1 : 0));
+}
+
+/** Events on this calendar that overlap the given (timed) event. All-day events skip this check. */
+export async function listConflicts(settings, event, calendarId = "primary") {
   if (event.allDay) return [];
   const params = new URLSearchParams({
     timeMin: new Date(event.start).toISOString(),
@@ -21,7 +31,7 @@ export async function listConflicts(settings, event) {
     singleEvents: "true",
     orderBy: "startTime",
   });
-  const { items = [] } = await googleFetch(settings.clientId, `${API}?${params}`, {});
+  const { items = [] } = await googleFetch(settings.clientId, `${eventsApi(calendarId)}?${params}`, {});
   return items.map((e) => ({
     summary: e.summary || "(untitled)",
     start: e.start?.dateTime || e.start?.date,
@@ -37,13 +47,15 @@ export async function listConflicts(settings, event) {
 function buildReminders(event) {
   if (!event.reminderMode || event.reminderMode === "default") return undefined;
   if (event.reminderMode === "none") return { useDefault: false, overrides: [] };
-  return {
-    useDefault: false,
-    overrides: (event.reminders || []).map((r) => ({ method: r.method, minutes: Number(r.minutes) })),
-  };
+  // Calendar rejects minutes outside 0–40320 (4 weeks) and non-integers, and allows at most 5.
+  const overrides = (event.reminders || [])
+    .map((r) => ({ method: r.method, minutes: Math.round(Number(r.minutes)) }))
+    .filter((r) => Number.isFinite(r.minutes) && r.minutes >= 0 && r.minutes <= 40320)
+    .slice(0, 5);
+  return { useDefault: false, overrides };
 }
 
-export async function insertEvent(settings, event, userTimeZone) {
+export async function insertEvent(settings, event, userTimeZone, calendarId = "primary") {
   const attendees = (event.guests || "")
     .split(",")
     .map((s) => s.trim())
@@ -60,7 +72,7 @@ export async function insertEvent(settings, event, userTimeZone) {
     attendees: attendees.length ? attendees : undefined,
   };
   const params = attendees.length ? "?sendUpdates=all" : "";
-  return googleFetch(settings.clientId, `${API}${params}`, {
+  return googleFetch(settings.clientId, `${eventsApi(calendarId)}${params}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
