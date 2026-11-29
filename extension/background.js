@@ -421,15 +421,20 @@
 
   // src/features/replies/cache.js
   var KEY = "repliesChecked";
+  var DISMISSED_KEY = "repliesDismissed";
   async function loadVerdicts() {
     return (await chrome.storage.local.get(KEY))[KEY] ?? {};
+  }
+  async function loadDismissed() {
+    return (await chrome.storage.local.get(DISMISSED_KEY))[DISMISSED_KEY] ?? {};
   }
 
   // src/features/replies/badge.js
   async function updateBadge(settings, { emails, interactive = true } = {}) {
     const list = emails ?? await findDirectUnread(settings, { interactive });
     const verdicts = await loadVerdicts();
-    const count = list.filter((e) => verdicts[e.id]?.needsReply ?? true).length;
+    const dismissed = await loadDismissed();
+    const count = list.filter((e) => (verdicts[e.id]?.needsReply ?? true) && !dismissed[e.id]).length;
     await chrome.action.setBadgeBackgroundColor({ color: "#d93025" });
     await chrome.action.setBadgeText({ text: count ? String(count) : "" });
     return count;

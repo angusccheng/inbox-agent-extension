@@ -87481,6 +87481,7 @@ function gmailLink(id) {
 // src/features/replies/cache.js
 var KEY = "repliesChecked";
 var LAST_RUN_KEY = "repliesLastRun";
+var DISMISSED_KEY = "repliesDismissed";
 async function loadVerdicts() {
   return (await chrome.storage.local.get(KEY))[KEY] ?? {};
 }
@@ -87488,16 +87489,29 @@ async function saveVerdicts(verdicts, stillUnreadIds) {
   const keep = {};
   for (const id of stillUnreadIds) if (verdicts[id]) keep[id] = verdicts[id];
   await chrome.storage.local.set({ [KEY]: keep, [LAST_RUN_KEY]: Date.now() });
+  const dismissed = await loadDismissed();
+  const prunedDismissed = {};
+  for (const id of stillUnreadIds) if (dismissed[id]) prunedDismissed[id] = true;
+  await chrome.storage.local.set({ [DISMISSED_KEY]: prunedDismissed });
 }
 async function lastRun() {
   return (await chrome.storage.local.get(LAST_RUN_KEY))[LAST_RUN_KEY] ?? 0;
+}
+async function loadDismissed() {
+  return (await chrome.storage.local.get(DISMISSED_KEY))[DISMISSED_KEY] ?? {};
+}
+async function dismissReply(messageId) {
+  const dismissed = await loadDismissed();
+  dismissed[messageId] = true;
+  await chrome.storage.local.set({ [DISMISSED_KEY]: dismissed });
 }
 
 // src/features/replies/badge.js
 async function updateBadge(settings, { emails, interactive = true } = {}) {
   const list = emails ?? await findDirectUnread(settings, { interactive });
   const verdicts = await loadVerdicts();
-  const count = list.filter((e) => verdicts[e.id]?.needsReply ?? true).length;
+  const dismissed = await loadDismissed();
+  const count = list.filter((e) => (verdicts[e.id]?.needsReply ?? true) && !dismissed[e.id]).length;
   await chrome.action.setBadgeBackgroundColor({ color: "#d93025" });
   await chrome.action.setBadgeText({ text: count ? String(count) : "" });
   return count;
@@ -87537,8 +87551,10 @@ var replies_default = {
     };
     let running = false;
     let shownOnce = false;
+    let currentList = [];
     function item({ email: email3, verdict, error: error62 }) {
       const li = html(`<li class="reply-item ${verdict?.urgency ?? ""}">
+        <label class="reply-done" title="Mark as replied"><input type="checkbox" class="done-check"></label>
         <a class="reply-link" target="_blank" rel="noopener">
           <div class="reply-top"><span class="who"></span><span class="when"></span></div>
           <div class="subject"></div>
@@ -87552,12 +87568,19 @@ var replies_default = {
       const link = li.querySelector(".reply-link");
       if (app2.settings.useSample) link.removeAttribute("target");
       else link.href = gmailLink(email3.id);
+      li.querySelector(".done-check").addEventListener("change", async () => {
+        await dismissReply(email3.id);
+        render3(currentList);
+        updateBadge(app2.settings, { emails: currentList.map((x) => x.email) }).catch(() => {
+        });
+      });
       return li;
     }
-    function render3(list) {
+    async function render3(list) {
+      currentList = list;
+      const dismissed = await loadDismissed();
       els2.body.innerHTML = "";
-      const needs = list.filter((x) => x.verdict?.needsReply || x.error);
-      const rest = list.filter((x) => x.verdict && !x.verdict.needsReply);
+      const needs = list.filter((x) => (x.verdict?.needsReply || x.error) && !dismissed[x.email.id]);
       if (!list.length) {
         els2.body.append(html(`<div class="empty">\u{1F389} You're all caught up. No unread emails sent directly to you.</div>`));
         return;
@@ -87568,11 +87591,6 @@ var replies_default = {
         els2.body.append(html(`<h2>Waiting on you \xB7 ${needs.length}</h2>`), ul);
       } else {
         els2.body.append(html(`<div class="empty">\u{1F389} Nothing needs a reply right now.</div>`));
-      }
-      if (rest.length) {
-        const details = html(`<details class="no-reply"><summary>No reply needed \xB7 ${rest.length}</summary><ul class="reply-list"></ul></details>`);
-        rest.forEach((x) => details.querySelector("ul").append(item(x)));
-        els2.body.append(details);
       }
       if (app2.settings.useSample) els2.body.append(html(`<p class="hint">Sample inbox: these are fake emails.</p>`));
     }
@@ -87606,7 +87624,7 @@ var replies_default = {
           if (update.check) els2.status.textContent = `Checked ${++checked}\u2026`;
           if (update.collect) list = update.collect.list;
         }
-        render3(list);
+        await render3(list);
         await updateBadge(app2.settings, { emails });
         els2.status.textContent = `Checked ${(/* @__PURE__ */ new Date()).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
       } catch (err) {

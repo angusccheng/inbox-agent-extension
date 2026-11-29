@@ -2,7 +2,7 @@
 
 import { buildRepliesGraph } from "./graph.js";
 import { findDirectUnread, gmailLink } from "./source.js";
-import { loadVerdicts, saveVerdicts, lastRun } from "./cache.js";
+import { loadVerdicts, saveVerdicts, lastRun, loadDismissed, dismissReply } from "./cache.js";
 import { updateBadge } from "./badge.js";
 import { makeModel, makeInbox } from "../../shared/model.js";
 import { reportError, errorMessage } from "../../shared/errors.js";
@@ -47,8 +47,11 @@ export default {
     let running = false;
     let shownOnce = false;
 
+    let currentList = []; // the last full list from refresh(), re-filtered by dismissed on each render
+
     function item({ email, verdict, error }) {
       const li = html(`<li class="reply-item ${verdict?.urgency ?? ""}">
+        <label class="reply-done" title="Mark as replied"><input type="checkbox" class="done-check"></label>
         <a class="reply-link" target="_blank" rel="noopener">
           <div class="reply-top"><span class="who"></span><span class="when"></span></div>
           <div class="subject"></div>
@@ -62,13 +65,19 @@ export default {
       const link = li.querySelector(".reply-link");
       if (app.settings.useSample) link.removeAttribute("target"); // sample emails aren't in Gmail
       else link.href = gmailLink(email.id);
+      li.querySelector(".done-check").addEventListener("change", async () => {
+        await dismissReply(email.id);
+        render(currentList);
+        updateBadge(app.settings, { emails: currentList.map((x) => x.email) }).catch(() => {});
+      });
       return li;
     }
 
-    function render(list) {
+    async function render(list) {
+      currentList = list;
+      const dismissed = await loadDismissed();
       els.body.innerHTML = "";
-      const needs = list.filter((x) => x.verdict?.needsReply || x.error);
-      const rest = list.filter((x) => x.verdict && !x.verdict.needsReply);
+      const needs = list.filter((x) => (x.verdict?.needsReply || x.error) && !dismissed[x.email.id]);
 
       if (!list.length) {
         els.body.append(html(`<div class="empty">🎉 You're all caught up. No unread emails sent directly to you.</div>`));
@@ -80,11 +89,6 @@ export default {
         els.body.append(html(`<h2>Waiting on you · ${needs.length}</h2>`), ul);
       } else {
         els.body.append(html(`<div class="empty">🎉 Nothing needs a reply right now.</div>`));
-      }
-      if (rest.length) {
-        const details = html(`<details class="no-reply"><summary>No reply needed · ${rest.length}</summary><ul class="reply-list"></ul></details>`);
-        rest.forEach((x) => details.querySelector("ul").append(item(x)));
-        els.body.append(details);
       }
       if (app.settings.useSample) els.body.append(html(`<p class="hint">Sample inbox: these are fake emails.</p>`));
     }
@@ -120,7 +124,7 @@ export default {
           if (update.check) els.status.textContent = `Checked ${++checked}…`;
           if (update.collect) list = update.collect.list;
         }
-        render(list);
+        await render(list);
         await updateBadge(app.settings, { emails });
         els.status.textContent = `Checked ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
       } catch (err) {
