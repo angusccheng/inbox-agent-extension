@@ -4,8 +4,11 @@
 import { createAgent, createMiddleware, tool, ToolMessage } from "langchain";
 import * as z from "zod";
 import { findUserError } from "../../shared/errors.js";
+import { extractEvent } from "../calendar/extract.js";
+import { listConflicts, insertEvent } from "../calendar/calendarApi.js";
 
-const SYSTEM_PROMPT = `You are an email search assistant with read-only access to the user's inbox.
+const SYSTEM_PROMPT = `You are an email assistant with read-only access to the user's inbox, and the
+ability to add events to their Google Calendar.
 Today's date is {today}.
 
 How to search well:
@@ -21,7 +24,13 @@ How to search well:
   stating specifics like amounts, dates, addresses, or tracking numbers.
 - Answer concisely. For each email you rely on, mention the sender, subject, and date.
   If you couldn't find something, say what you searched for.
-- You cannot send, delete, or change any email.`;
+- You cannot send, delete, or change any email.
+
+Adding calendar events: if the user wants something added to their calendar (an email, something
+on a page, or just typed text like "dinner with Dan Friday at 7"), call propose_calendar_event
+first and show the user what it found. Never call create_calendar_event until the user has
+clearly confirmed that preview — if they ask for changes, call propose_calendar_event again with
+the correction instead of guessing.`;
 
 const MAX_BODY_CHARS = 6000;
 
@@ -35,8 +44,12 @@ function formatSummary(m) {
   ].join("\n");
 }
 
+function userTimeZone() {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
 /** Create the agent's tools on top of an inbox backend (Gmail or the sample inbox). */
-export function buildTools(backend) {
+export function buildTools(backend, { model, settings }) {
   const searchEmails = tool(
     async ({ query, max_results }) => {
       const n = Math.max(1, Math.min(max_results ?? 10, 25));
@@ -74,7 +87,59 @@ export function buildTools(backend) {
     }
   );
 
-  return [searchEmails, readEmail];
+  const proposeCalendarEvent = tool(
+    async ({ description }) => {
+      if (settings.useSample) return "Calendar isn't available while using the sample inbox. Turn that off in Settings to use your real Google Calendar.";
+      const event = await extractEvent(model, { text: description, userTimeZone: userTimeZone() });
+      const conflicts = await listConflicts(settings, event);
+      const lines = [
+        `title: ${event.title}`,
+        event.allDay ? `date: ${event.start} (all day)` : `start: ${event.start}`,
+        event.allDay ? null : `end: ${event.end}`,
+        event.location ? `location: ${event.location}` : null,
+        event.zoneNote ? `note: ${event.zoneNote}` : null,
+        conflicts.length ? `conflicts: overlaps with ${conflicts.map((c) => c.summary).join(", ")}` : null,
+      ].filter(Boolean);
+      return (
+        `Proposed event (not yet created):\n${lines.join("\n")}\n\n` +
+        `Show this to the user and ask them to confirm. Only if they confirm, call create_calendar_event ` +
+        `with these exact fields: title=${JSON.stringify(event.title)}, start=${JSON.stringify(event.start)}, ` +
+        `end=${JSON.stringify(event.end)}, allDay=${event.allDay}, location=${JSON.stringify(event.location ?? "")}.`
+      );
+    },
+    {
+      name: "propose_calendar_event",
+      description:
+        "Extracts a calendar event from text (an email, a page, or what the user typed) and checks for schedule " +
+        "conflicts. Always call this before create_calendar_event — it doesn't create anything yet.",
+      schema: z.object({
+        description: z.string().describe("The event description: what the user typed, or the relevant email/page text."),
+      }),
+    }
+  );
+
+  const createCalendarEvent = tool(
+    async ({ title, start, end, allDay, location }) => {
+      if (settings.useSample) return "Calendar isn't available while using the sample inbox.";
+      await insertEvent(settings, { title, start, end, allDay, location }, userTimeZone());
+      return `Added "${title}" to the calendar.`;
+    },
+    {
+      name: "create_calendar_event",
+      description:
+        "Creates the calendar event. Only call this after the user has confirmed a propose_calendar_event preview, " +
+        "using the exact same field values from that preview.",
+      schema: z.object({
+        title: z.string(),
+        start: z.string().describe("YYYY-MM-DDTHH:mm:ss (or YYYY-MM-DD if allDay), local to the user's time zone."),
+        end: z.string(),
+        allDay: z.boolean(),
+        location: z.string().optional(),
+      }),
+    }
+  );
+
+  return [searchEmails, readEmail, proposeCalendarEvent, createCalendarEvent];
 }
 
 /**
@@ -104,10 +169,10 @@ const surfaceSetupErrors = createMiddleware({
  * Build the agent. `model` is any LangChain chat model (Gemini by default, see shared/model.js).
  * `checkpointer` saves each conversation so follow-ups work, even after closing the panel.
  */
-export function makeAgent({ inbox, model, checkpointer }) {
+export function makeAgent({ inbox, model, checkpointer, settings }) {
   return createAgent({
     model,
-    tools: buildTools(inbox),
+    tools: buildTools(inbox, { model, settings }),
     systemPrompt: SYSTEM_PROMPT.replace("{today}", new Date().toISOString().slice(0, 10)),
     checkpointer,
     middleware: [surfaceSetupErrors],

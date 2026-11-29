@@ -7,7 +7,8 @@
     clientId: BUILT_IN_CLIENT_ID,
     useSample: true,
     jobsSheetUrl: "",
-    linkedinSchool: ""
+    linkedinSchool: "",
+    autofillInfo: ""
   };
   var KEYS = Object.keys(DEFAULTS);
   async function loadSettings() {

@@ -83777,8 +83777,164 @@ function errorMessage(err) {
   return userError ? userError.message : `Something went wrong: ${err?.message ?? err}`;
 }
 
+// src/features/calendar/extract.js
+var Extraction = object({
+  title: string2().describe("A short event title."),
+  start: string2().describe("Start date-time, local to the user's time zone, as YYYY-MM-DDTHH:mm:ss (no offset). Date-only (YYYY-MM-DD) if allDay."),
+  end: string2().describe("End date-time, same format as start. If no end is stated, 1 hour after start (or the next day if allDay)."),
+  allDay: boolean2().describe("True for an all-day event with no specific time (a holiday, a trip)."),
+  location: string2().optional().describe("Address or place name, if any."),
+  description: string2().optional().describe("Any other relevant details, kept short."),
+  zoneNote: string2().optional().describe(
+    "Only set if the source stated a different time zone than the user's own (e.g. '3 PM PT' while the user is in Eastern): a short note showing both, like '3:00 PM PT (6:00 PM your time)'. Otherwise leave unset."
+  )
+});
+var PROMPT = `You read a description of an event (an email, a web page, or something the user
+typed) and extract calendar event details.
+Today is {today} ({weekday}). The user's time zone is {tz} \u2014 write start/end in that zone's local
+wall-clock time, with no UTC offset.
+Resolve relative dates ("Friday", "next Tuesday") against today.
+If the source states a different time zone than the user's own (e.g. "3 PM PT"), convert start/end
+into the user's zone, and set zoneNote to show both times. Otherwise leave zoneNote unset.
+If no end time is given, make the event 1 hour long.`;
+async function extractEvent(model, { text, userTimeZone: userTimeZone3 }) {
+  const extractor = model.withStructuredOutput(Extraction, { name: "calendar_event", method: "jsonSchema" });
+  const now = /* @__PURE__ */ new Date();
+  const prompt = PROMPT.replace("{today}", now.toDateString()).replace("{weekday}", now.toLocaleDateString(void 0, { weekday: "long" })).replace("{tz}", userTimeZone3);
+  return extractor.invoke([
+    ["system", prompt],
+    ["human", (text || "").slice(0, 6e3)]
+  ]);
+}
+
+// src/shared/auth.js
+var SCOPES = [
+  "https://www.googleapis.com/auth/gmail.readonly",
+  "https://www.googleapis.com/auth/spreadsheets",
+  "https://www.googleapis.com/auth/calendar.events"
+];
+var SCOPE_STRING = SCOPES.join(" ");
+function redirectUrl() {
+  return chrome.identity.getRedirectURL();
+}
+async function launchSignIn(clientId, interactive) {
+  const url2 = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  url2.search = new URLSearchParams({
+    client_id: clientId,
+    response_type: "token",
+    redirect_uri: redirectUrl(),
+    scope: SCOPE_STRING
+  }).toString();
+  let result;
+  try {
+    result = await chrome.identity.launchWebAuthFlow({ url: url2.href, interactive });
+  } catch (e) {
+    if (interactive) throw new UserError(`Google sign-in didn't finish: ${e.message}`);
+    throw e;
+  }
+  const params = new URLSearchParams(new URL(result).hash.slice(1));
+  if (params.get("error")) throw new UserError(`Google sign-in failed: ${params.get("error")}`);
+  const token = params.get("access_token");
+  if (!token) throw new UserError("Google sign-in didn't return an access token.");
+  const expires = Date.now() + Number(params.get("expires_in") || 3600) * 1e3;
+  await chrome.storage.session.set({ googleToken: { token, expires, scopes: SCOPE_STRING } });
+  return token;
+}
+async function getToken({ clientId, interactive = true, force = false }) {
+  if (!force) {
+    const { googleToken } = await chrome.storage.session.get("googleToken");
+    if (googleToken && googleToken.scopes === SCOPE_STRING && googleToken.expires > Date.now() + 6e4) {
+      return googleToken.token;
+    }
+    try {
+      return await launchSignIn(clientId, false);
+    } catch (e) {
+      if (!interactive) throw new UserError("Not signed in to Google. Open Settings and click Save.");
+    }
+  }
+  return launchSignIn(clientId, true);
+}
+async function signOut() {
+  await chrome.storage.session.remove("googleToken");
+}
+var API_NAMES = {
+  "gmail.googleapis.com": "Gmail API",
+  "sheets.googleapis.com": "Google Sheets API",
+  "www.googleapis.com": "Google Calendar API"
+};
+async function googleFetch(clientId, url2, options = {}, { interactive = true } = {}) {
+  const token = await getToken({ clientId, interactive });
+  const res = await fetch(url2, {
+    ...options,
+    headers: { ...options.headers || {}, Authorization: `Bearer ${token}` }
+  });
+  if (res.status === 401) {
+    await signOut();
+    throw new UserError("Your Google sign-in expired. Try again, and sign in when Google asks.");
+  }
+  if (!res.ok) {
+    const text = await res.text();
+    if (res.status === 403 && /SERVICE_DISABLED|has not been used|is disabled/i.test(text)) {
+      const api = API_NAMES[new URL(url2).host] ?? "this Google API";
+      throw new UserError(`Turn on the ${api} in Google Cloud (APIs & Services \u2192 Library), then try again.`);
+    }
+    throw new Error(`Google API error ${res.status}: ${text.slice(0, 300)}`);
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+// src/features/calendar/calendarApi.js
+var API = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+function toGoogleTime(value, allDay, timeZone) {
+  if (allDay) return { date: value };
+  const dateTime = /T\d{2}:\d{2}$/.test(value) ? `${value}:00` : value;
+  return { dateTime, timeZone };
+}
+async function listConflicts(settings, event) {
+  if (event.allDay) return [];
+  const params = new URLSearchParams({
+    timeMin: new Date(event.start).toISOString(),
+    timeMax: new Date(event.end).toISOString(),
+    singleEvents: "true",
+    orderBy: "startTime"
+  });
+  const { items = [] } = await googleFetch(settings.clientId, `${API}?${params}`, {});
+  return items.map((e) => ({
+    summary: e.summary || "(untitled)",
+    start: e.start?.dateTime || e.start?.date,
+    end: e.end?.dateTime || e.end?.date
+  }));
+}
+function buildReminders(event) {
+  if (!event.reminderMode || event.reminderMode === "default") return void 0;
+  if (event.reminderMode === "none") return { useDefault: false, overrides: [] };
+  return {
+    useDefault: false,
+    overrides: (event.reminders || []).map((r) => ({ method: r.method, minutes: Number(r.minutes) }))
+  };
+}
+async function insertEvent(settings, event, userTimeZone3) {
+  const attendees = (event.guests || "").split(",").map((s) => s.trim()).filter(Boolean).map((email3) => ({ email: email3 }));
+  const body = {
+    summary: event.title,
+    location: event.location || void 0,
+    description: event.description || void 0,
+    start: toGoogleTime(event.start, event.allDay, userTimeZone3),
+    end: toGoogleTime(event.end, event.allDay, userTimeZone3),
+    reminders: buildReminders(event),
+    attendees: attendees.length ? attendees : void 0
+  };
+  const params = attendees.length ? "?sendUpdates=all" : "";
+  return googleFetch(settings.clientId, `${API}${params}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+}
+
 // src/features/ask/agent.js
-var SYSTEM_PROMPT = `You are an email search assistant with read-only access to the user's inbox.
+var SYSTEM_PROMPT = `You are an email assistant with read-only access to the user's inbox, and the
+ability to add events to their Google Calendar.
 Today's date is {today}.
 
 How to search well:
@@ -83794,7 +83950,13 @@ How to search well:
   stating specifics like amounts, dates, addresses, or tracking numbers.
 - Answer concisely. For each email you rely on, mention the sender, subject, and date.
   If you couldn't find something, say what you searched for.
-- You cannot send, delete, or change any email.`;
+- You cannot send, delete, or change any email.
+
+Adding calendar events: if the user wants something added to their calendar (an email, something
+on a page, or just typed text like "dinner with Dan Friday at 7"), call propose_calendar_event
+first and show the user what it found. Never call create_calendar_event until the user has
+clearly confirmed that preview \u2014 if they ask for changes, call propose_calendar_event again with
+the correction instead of guessing.`;
 var MAX_BODY_CHARS = 6e3;
 function formatSummary(m) {
   return [
@@ -83805,7 +83967,10 @@ function formatSummary(m) {
     `snippet: ${m.snippet}`
   ].join("\n");
 }
-function buildTools(backend) {
+function userTimeZone() {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+function buildTools(backend, { model, settings }) {
   const searchEmails = tool$1(
     async ({ query, max_results }) => {
       const n3 = Math.max(1, Math.min(max_results ?? 10, 25));
@@ -83845,7 +84010,51 @@ ${body}`;
       })
     }
   );
-  return [searchEmails, readEmail];
+  const proposeCalendarEvent = tool$1(
+    async ({ description }) => {
+      if (settings.useSample) return "Calendar isn't available while using the sample inbox. Turn that off in Settings to use your real Google Calendar.";
+      const event = await extractEvent(model, { text: description, userTimeZone: userTimeZone() });
+      const conflicts = await listConflicts(settings, event);
+      const lines = [
+        `title: ${event.title}`,
+        event.allDay ? `date: ${event.start} (all day)` : `start: ${event.start}`,
+        event.allDay ? null : `end: ${event.end}`,
+        event.location ? `location: ${event.location}` : null,
+        event.zoneNote ? `note: ${event.zoneNote}` : null,
+        conflicts.length ? `conflicts: overlaps with ${conflicts.map((c) => c.summary).join(", ")}` : null
+      ].filter(Boolean);
+      return `Proposed event (not yet created):
+${lines.join("\n")}
+
+Show this to the user and ask them to confirm. Only if they confirm, call create_calendar_event with these exact fields: title=${JSON.stringify(event.title)}, start=${JSON.stringify(event.start)}, end=${JSON.stringify(event.end)}, allDay=${event.allDay}, location=${JSON.stringify(event.location ?? "")}.`;
+    },
+    {
+      name: "propose_calendar_event",
+      description: "Extracts a calendar event from text (an email, a page, or what the user typed) and checks for schedule conflicts. Always call this before create_calendar_event \u2014 it doesn't create anything yet.",
+      schema: object({
+        description: string2().describe("The event description: what the user typed, or the relevant email/page text.")
+      })
+    }
+  );
+  const createCalendarEvent = tool$1(
+    async ({ title, start, end, allDay, location: location2 }) => {
+      if (settings.useSample) return "Calendar isn't available while using the sample inbox.";
+      await insertEvent(settings, { title, start, end, allDay, location: location2 }, userTimeZone());
+      return `Added "${title}" to the calendar.`;
+    },
+    {
+      name: "create_calendar_event",
+      description: "Creates the calendar event. Only call this after the user has confirmed a propose_calendar_event preview, using the exact same field values from that preview.",
+      schema: object({
+        title: string2(),
+        start: string2().describe("YYYY-MM-DDTHH:mm:ss (or YYYY-MM-DD if allDay), local to the user's time zone."),
+        end: string2(),
+        allDay: boolean2(),
+        location: string2().optional()
+      })
+    }
+  );
+  return [searchEmails, readEmail, proposeCalendarEvent, createCalendarEvent];
 }
 var surfaceSetupErrors = createMiddleware({
   name: "SurfaceSetupErrors",
@@ -83863,10 +84072,10 @@ var surfaceSetupErrors = createMiddleware({
     }
   }
 });
-function makeAgent({ inbox, model, checkpointer }) {
+function makeAgent({ inbox, model, checkpointer, settings }) {
   return createAgent({
     model,
-    tools: buildTools(inbox),
+    tools: buildTools(inbox, { model, settings }),
     systemPrompt: SYSTEM_PROMPT.replace("{today}", (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)),
     checkpointer,
     middleware: [surfaceSetupErrors]
@@ -86527,84 +86736,8 @@ init_env4();
 init_embeddings();
 init_chunk_array();
 
-// src/shared/auth.js
-var SCOPES = [
-  "https://www.googleapis.com/auth/gmail.readonly",
-  "https://www.googleapis.com/auth/spreadsheets",
-  "https://www.googleapis.com/auth/calendar.events"
-];
-var SCOPE_STRING = SCOPES.join(" ");
-function redirectUrl() {
-  return chrome.identity.getRedirectURL();
-}
-async function launchSignIn(clientId, interactive) {
-  const url2 = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-  url2.search = new URLSearchParams({
-    client_id: clientId,
-    response_type: "token",
-    redirect_uri: redirectUrl(),
-    scope: SCOPE_STRING
-  }).toString();
-  let result;
-  try {
-    result = await chrome.identity.launchWebAuthFlow({ url: url2.href, interactive });
-  } catch (e) {
-    if (interactive) throw new UserError(`Google sign-in didn't finish: ${e.message}`);
-    throw e;
-  }
-  const params = new URLSearchParams(new URL(result).hash.slice(1));
-  if (params.get("error")) throw new UserError(`Google sign-in failed: ${params.get("error")}`);
-  const token = params.get("access_token");
-  if (!token) throw new UserError("Google sign-in didn't return an access token.");
-  const expires = Date.now() + Number(params.get("expires_in") || 3600) * 1e3;
-  await chrome.storage.session.set({ googleToken: { token, expires, scopes: SCOPE_STRING } });
-  return token;
-}
-async function getToken({ clientId, interactive = true, force = false }) {
-  if (!force) {
-    const { googleToken } = await chrome.storage.session.get("googleToken");
-    if (googleToken && googleToken.scopes === SCOPE_STRING && googleToken.expires > Date.now() + 6e4) {
-      return googleToken.token;
-    }
-    try {
-      return await launchSignIn(clientId, false);
-    } catch (e) {
-      if (!interactive) throw new UserError("Not signed in to Google. Open Settings and click Save.");
-    }
-  }
-  return launchSignIn(clientId, true);
-}
-async function signOut() {
-  await chrome.storage.session.remove("googleToken");
-}
-var API_NAMES = {
-  "gmail.googleapis.com": "Gmail API",
-  "sheets.googleapis.com": "Google Sheets API",
-  "www.googleapis.com": "Google Calendar API"
-};
-async function googleFetch(clientId, url2, options = {}, { interactive = true } = {}) {
-  const token = await getToken({ clientId, interactive });
-  const res = await fetch(url2, {
-    ...options,
-    headers: { ...options.headers || {}, Authorization: `Bearer ${token}` }
-  });
-  if (res.status === 401) {
-    await signOut();
-    throw new UserError("Your Google sign-in expired. Try again, and sign in when Google asks.");
-  }
-  if (!res.ok) {
-    const text = await res.text();
-    if (res.status === 403 && /SERVICE_DISABLED|has not been used|is disabled/i.test(text)) {
-      const api = API_NAMES[new URL(url2).host] ?? "this Google API";
-      throw new UserError(`Turn on the ${api} in Google Cloud (APIs & Services \u2192 Library), then try again.`);
-    }
-    throw new Error(`Google API error ${res.status}: ${text.slice(0, 300)}`);
-  }
-  return res.status === 204 ? null : res.json();
-}
-
 // src/shared/gmail.js
-var API = "https://gmail.googleapis.com/gmail/v1/users/me";
+var API2 = "https://gmail.googleapis.com/gmail/v1/users/me";
 function decodeBase64Url(data) {
   const b64 = data.replace(/-/g, "+").replace(/_/g, "/");
   const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -86640,7 +86773,7 @@ var GmailBackend = class {
     this.clientId = clientId;
   }
   #get(path3, params = {}) {
-    const url2 = new URL(API + path3);
+    const url2 = new URL(API2 + path3);
     for (const [k, v] of Object.entries(params)) {
       (Array.isArray(v) ? v : [v]).forEach((x) => url2.searchParams.append(k, x));
     }
@@ -87029,12 +87162,12 @@ var ask_default = {
     let agent = null;
     let chatId = null;
     let busy = false;
-    const getAgent = () => agent ??= makeAgent({ inbox: makeInbox(app2.settings), model: makeModel(app2.settings), checkpointer: app2.checkpointer });
+    const getAgent = () => agent ??= makeAgent({ inbox: makeInbox(app2.settings), model: makeModel(app2.settings), checkpointer: app2.checkpointer, settings: app2.settings });
     function showWelcome() {
       els2.chat.innerHTML = "";
       els2.chat.append(
         html(
-          app2.settings.geminiKey ? `<div class="welcome">Ask about your inbox. Try: <em>When's my flight?</em> \xB7 <em>What bills are due soon?</em> \xB7 <em>Anything from work I haven't read?</em></div>` : `<div class="welcome">Open <strong>Settings</strong> (\u2699) and add your Gemini API key to get started.</div>`
+          app2.settings.geminiKey ? `<div class="welcome">Ask about your inbox, or add events to your calendar. Try: <em>When's my flight?</em> \xB7 <em>What bills are due soon?</em> \xB7 <em>Add my dentist appointment to my calendar</em></div>` : `<div class="welcome">Open <strong>Settings</strong> (\u2699) and add your Gemini API key to get started.</div>`
         )
       );
     }
@@ -87232,7 +87365,7 @@ var ReplyCheck = object({
   reason: string2().describe("One short line saying what they want, e.g. 'Asks you to review slides 8-12 before Monday'."),
   urgency: _enum2(["high", "normal", "low"]).describe("high = deadline within ~2 days or clearly time-sensitive; low = no rush.")
 });
-var PROMPT = `You decide whether an email needs a reply from the person who received it.
+var PROMPT2 = `You decide whether an email needs a reply from the person who received it.
 Needs a reply: direct questions, requests, invitations needing an RSVP, anything asking them to
 confirm, send, decide, or do something.
 Doesn't need a reply: FYIs, announcements, thank-yous, and emails where no response is expected.
@@ -87249,7 +87382,7 @@ var State = Annotation.Root({
 var URGENCY_ORDER = { high: 0, normal: 1, low: 2 };
 function buildRepliesGraph({ model, findEmails, readEmail, loadVerdicts: loadVerdicts3, saveVerdicts: saveVerdicts3 }) {
   const checker = model.withStructuredOutput(ReplyCheck, { name: "reply_check", method: "jsonSchema" });
-  const prompt = PROMPT.replace("{today}", (/* @__PURE__ */ new Date()).toDateString());
+  const prompt = PROMPT2.replace("{today}", (/* @__PURE__ */ new Date()).toDateString());
   async function fetch2() {
     const [emails, verdicts] = await Promise.all([findEmails(), loadVerdicts3()]);
     return { emails, verdicts };
@@ -87307,7 +87440,7 @@ async function mapLimit(items, limit2, fn) {
 }
 
 // src/features/replies/source.js
-var API2 = "https://gmail.googleapis.com/gmail/v1/users/me";
+var API3 = "https://gmail.googleapis.com/gmail/v1/users/me";
 var DIRECT_UNREAD_QUERY = "is:unread in:inbox to:me newer_than:30d -category:promotions -category:social -category:updates -category:forums";
 var MAX_EMAILS = 25;
 var AUTOMATED_SENDER = /(no-?reply|do-?not-?reply|notifications?@|notify@|mailer-daemon|newsletter|alerts?@|updates?@|marketing@|news@|digest@|careers?@|recruiting@|talent@|jobs?@|applications?@|ta@|hr@|@[a-z0-9.-]*(myworkday|greenhouse|lever\.co|smartrecruiters|icims|taleo|successfactors|jobvite|workable|ashbyhq|bamboohr)\.)/i;
@@ -87326,7 +87459,7 @@ function decodeEntities(s) {
 }
 async function findDirectUnread(settings, { interactive = true } = {}) {
   if (settings.useSample) return new SampleBackend().directUnread();
-  const get = (path3) => googleFetch(settings.clientId, API2 + path3, {}, { interactive });
+  const get = (path3) => googleFetch(settings.clientId, API3 + path3, {}, { interactive });
   const me = (await get("/profile")).emailAddress.toLowerCase();
   const params = new URLSearchParams({ q: DIRECT_UNREAD_QUERY, maxResults: String(MAX_EMAILS) });
   const refs = (await get(`/messages?${params}`)).messages ?? [];
@@ -87506,27 +87639,27 @@ var replies_default = {
 };
 
 // src/features/jobs/extract.js
-var Extraction = object({
+var Extraction2 = object({
   company: string2().describe("The hiring company's name, e.g. 'Anduril'."),
   role: string2().describe("The job title as posted, e.g. 'Software Engineer, New Grad'.")
 });
-var PROMPT2 = `You read the text of a job posting page and pull out two things: the hiring
+var PROMPT3 = `You read the text of a job posting page and pull out two things: the hiring
 company's name, and the job title exactly as posted. If either isn't clearly stated in the body,
 make your best guess from the page title or URL rather than leaving it empty.`;
 async function extractJob(model, { url: url2, title, text }) {
-  const extractor = model.withStructuredOutput(Extraction, { name: "job_extraction", method: "jsonSchema" });
+  const extractor = model.withStructuredOutput(Extraction2, { name: "job_extraction", method: "jsonSchema" });
   const input2 = `URL: ${url2}
 Page title: ${title}
 
 ${text || ""}`;
   return extractor.invoke([
-    ["system", PROMPT2],
+    ["system", PROMPT3],
     ["human", input2]
   ]);
 }
 
 // src/features/jobs/sheet.js
-var API3 = "https://sheets.googleapis.com/v4/spreadsheets";
+var API4 = "https://sheets.googleapis.com/v4/spreadsheets";
 function parseSheetUrl(url2) {
   const idMatch = /\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/.exec(url2 || "");
   if (!idMatch) {
@@ -87539,7 +87672,7 @@ function quote(title) {
   return `'${title.replace(/'/g, "''")}'`;
 }
 async function sheetInfo(settings, spreadsheetId, gid) {
-  const meta3 = await googleFetch(settings.clientId, `${API3}/${spreadsheetId}?fields=sheets.properties`, {});
+  const meta3 = await googleFetch(settings.clientId, `${API4}/${spreadsheetId}?fields=sheets.properties`, {});
   const sheet = meta3.sheets.find((s) => s.properties.sheetId === gid) ?? meta3.sheets[0];
   return { title: sheet.properties.title, sheetId: sheet.properties.sheetId };
 }
@@ -87548,7 +87681,7 @@ async function loadTracker(settings) {
   const { spreadsheetId, gid } = parseSheetUrl(settings.jobsSheetUrl);
   const { title, sheetId } = await sheetInfo(settings, spreadsheetId, gid);
   const range = `${quote(title)}!A1:Z`;
-  const { values = [] } = await googleFetch(settings.clientId, `${API3}/${spreadsheetId}/values/${encodeURIComponent(range)}`, {});
+  const { values = [] } = await googleFetch(settings.clientId, `${API4}/${spreadsheetId}/values/${encodeURIComponent(range)}`, {});
   const [headers = [], ...rows] = values;
   return { spreadsheetId, sheetId, title, headers, rows };
 }
@@ -87573,7 +87706,7 @@ async function appendRow({ spreadsheetId, title }, settings, row) {
   const range = `${quote(title)}!A1`;
   const res = await googleFetch(
     settings.clientId,
-    `${API3}/${spreadsheetId}/values/${encodeURIComponent(range)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+    `${API4}/${spreadsheetId}/values/${encodeURIComponent(range)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ values: [row] }) }
   );
   const rowMatch = /![A-Z]+(\d+)/.exec(res?.updates?.updatedRange ?? "");
@@ -87584,7 +87717,7 @@ async function highlightStatus({ spreadsheetId, sheetId, headers }, settings, ro
   if (rowIndex == null) return;
   const statusCol = headers.findIndex((h) => /status/i.test(h));
   if (statusCol < 0) return;
-  await googleFetch(settings.clientId, `${API3}/${spreadsheetId}:batchUpdate`, {
+  await googleFetch(settings.clientId, `${API4}/${spreadsheetId}:batchUpdate`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -87873,6 +88006,89 @@ async function syncFromInbox(settings, model) {
   return { updatedCount: changes.length, changes, reviewCount: review.length };
 }
 
+// src/features/jobs/autofill.js
+function scanFields() {
+  const SKIP_TYPES = /* @__PURE__ */ new Set(["hidden", "submit", "button", "reset", "image", "file", "password"]);
+  const out = [];
+  let i = 0;
+  document.querySelectorAll("input, textarea, select").forEach((el) => {
+    const type = (el.type || "").toLowerCase();
+    if (SKIP_TYPES.has(type) || el.disabled || el.readOnly) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return;
+    const id = `af-${i++}`;
+    el.setAttribute("data-autofill-id", id);
+    const label = el.labels?.[0]?.innerText?.trim() || el.getAttribute("aria-label") || el.placeholder || el.name || el.id || "";
+    const entry = { id, tag: el.tagName.toLowerCase(), type, label: (label || "").trim(), value: el.value };
+    if (el.tagName.toLowerCase() === "select") {
+      entry.options = Array.from(el.options).map((o) => o.text || o.value);
+    }
+    out.push(entry);
+  });
+  return out;
+}
+function applyFill(mapping) {
+  let count = 0;
+  for (const { id, value } of mapping) {
+    const el = document.querySelector(`[data-autofill-id="${CSS.escape(id)}"]`);
+    if (!el) continue;
+    if (el.tagName.toLowerCase() === "select") {
+      const opt = Array.from(el.options).find((o) => o.value === value || o.text === value);
+      if (!opt) continue;
+      el.value = opt.value;
+    } else {
+      const proto = el.tagName.toLowerCase() === "textarea" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+      if (setter) setter.call(el, value);
+      else el.value = value;
+    }
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    count++;
+  }
+  return count;
+}
+var Mapping = object({
+  fills: array(
+    object({
+      id: string2().describe("The field's id, exactly as given."),
+      value: string2().describe("The value to put in it. For a select, use one of its exact given options.")
+    })
+  )
+});
+var PROMPT4 = `You fill in a job application form using the person's own background info.
+You're given their info, then a list of form fields found on the page (id, element type, label,
+current value, and options for dropdowns).
+For each field you can confidently answer from their info, include it with the right value.
+Leave out any field you're not confident about \u2014 never guess at something you don't know, and
+never fill in a field that already has a value you'd just be duplicating or might overwrite
+something the person already entered on purpose.
+For a dropdown (select), the value must be exactly one of the field's own listed options.`;
+async function autofillPage(model, settings) {
+  if (!settings.autofillInfo?.trim()) {
+    throw new UserError("Add your info in Settings \u2192 Autofill info first.");
+  }
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id) throw new Error("No active tab.");
+  const [{ result: fields }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: scanFields });
+  if (!fields.length) return { filledCount: 0, fieldCount: 0 };
+  const mapper = model.withStructuredOutput(Mapping, { name: "form_fill", method: "jsonSchema" });
+  const { fills } = await mapper.invoke([
+    ["system", PROMPT4],
+    ["human", `My info:
+${settings.autofillInfo}
+
+Form fields:
+${JSON.stringify(fields, null, 2)}`]
+  ]);
+  const [{ result: filledCount }] = await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    func: applyFill,
+    args: [fills]
+  });
+  return { filledCount, fieldCount: fields.length };
+}
+
 // src/features/jobs/index.js
 var MAX_PAGE_CHARS = 6e3;
 var jobs_default = {
@@ -87885,6 +88101,7 @@ var jobs_default = {
         <button type="button" class="add-job-btn primary">Add this job</button>
         <button type="button" class="alumni-btn">Find alumni</button>
         <button type="button" class="sync-btn">Sync from inbox</button>
+        <button type="button" class="fill-btn">Fill this page</button>
         <span class="jobs-status"></span>
       </div>`),
       html(`<div class="jobs-body"></div>`),
@@ -87894,6 +88111,7 @@ var jobs_default = {
       addJob: container.querySelector(".add-job-btn"),
       alumni: container.querySelector(".alumni-btn"),
       sync: container.querySelector(".sync-btn"),
+      fill: container.querySelector(".fill-btn"),
       status: container.querySelector(".jobs-status"),
       body: container.querySelector(".jobs-body"),
       review: container.querySelector(".jobs-review")
@@ -87908,6 +88126,7 @@ var jobs_default = {
       els2.addJob.disabled = value;
       els2.alumni.disabled = value;
       els2.sync.disabled = value;
+      els2.fill.disabled = value;
     }
     async function renderReview() {
       const review = await loadReview();
@@ -88035,98 +88254,39 @@ var jobs_default = {
         setRunning(false);
       }
     }
+    async function onFillPage() {
+      if (running) return;
+      if (!app2.settings.geminiKey) return setStatus2("Add your Gemini API key in Settings first.", true);
+      setRunning(true);
+      try {
+        setStatus2("Reading this page\u2026");
+        const model = makeModel(app2.settings);
+        setStatus2("Asking Gemini\u2026");
+        const { filledCount, fieldCount } = await autofillPage(model, app2.settings);
+        setStatus2(
+          fieldCount === 0 ? "No fillable fields found on this page." : `Filled ${filledCount} of ${fieldCount} fields. Review before submitting.`
+        );
+      } catch (err) {
+        reportError(err);
+        setStatus2(errorMessage(err), true);
+      } finally {
+        setRunning(false);
+      }
+    }
     els2.addJob.addEventListener("click", addThisJob);
     els2.alumni.addEventListener("click", onFindAlumni);
     els2.sync.addEventListener("click", onSync);
+    els2.fill.addEventListener("click", onFillPage);
     renderReview();
     return {};
   }
 };
 
-// src/features/calendar/extract.js
-var Extraction2 = object({
-  title: string2().describe("A short event title."),
-  start: string2().describe("Start date-time, local to the user's time zone, as YYYY-MM-DDTHH:mm:ss (no offset). Date-only (YYYY-MM-DD) if allDay."),
-  end: string2().describe("End date-time, same format as start. If no end is stated, 1 hour after start (or the next day if allDay)."),
-  allDay: boolean2().describe("True for an all-day event with no specific time (a holiday, a trip)."),
-  location: string2().optional().describe("Address or place name, if any."),
-  description: string2().optional().describe("Any other relevant details, kept short."),
-  zoneNote: string2().optional().describe(
-    "Only set if the source stated a different time zone than the user's own (e.g. '3 PM PT' while the user is in Eastern): a short note showing both, like '3:00 PM PT (6:00 PM your time)'. Otherwise leave unset."
-  )
-});
-var PROMPT3 = `You read a description of an event (an email, a web page, or something the user
-typed) and extract calendar event details.
-Today is {today} ({weekday}). The user's time zone is {tz} \u2014 write start/end in that zone's local
-wall-clock time, with no UTC offset.
-Resolve relative dates ("Friday", "next Tuesday") against today.
-If the source states a different time zone than the user's own (e.g. "3 PM PT"), convert start/end
-into the user's zone, and set zoneNote to show both times. Otherwise leave zoneNote unset.
-If no end time is given, make the event 1 hour long.`;
-async function extractEvent(model, { text, userTimeZone: userTimeZone2 }) {
-  const extractor = model.withStructuredOutput(Extraction2, { name: "calendar_event", method: "jsonSchema" });
-  const now = /* @__PURE__ */ new Date();
-  const prompt = PROMPT3.replace("{today}", now.toDateString()).replace("{weekday}", now.toLocaleDateString(void 0, { weekday: "long" })).replace("{tz}", userTimeZone2);
-  return extractor.invoke([
-    ["system", prompt],
-    ["human", (text || "").slice(0, 6e3)]
-  ]);
-}
-
-// src/features/calendar/calendarApi.js
-var API4 = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
-function toGoogleTime(value, allDay, timeZone) {
-  if (allDay) return { date: value };
-  const dateTime = /T\d{2}:\d{2}$/.test(value) ? `${value}:00` : value;
-  return { dateTime, timeZone };
-}
-async function listConflicts(settings, event) {
-  if (event.allDay) return [];
-  const params = new URLSearchParams({
-    timeMin: new Date(event.start).toISOString(),
-    timeMax: new Date(event.end).toISOString(),
-    singleEvents: "true",
-    orderBy: "startTime"
-  });
-  const { items = [] } = await googleFetch(settings.clientId, `${API4}?${params}`, {});
-  return items.map((e) => ({
-    summary: e.summary || "(untitled)",
-    start: e.start?.dateTime || e.start?.date,
-    end: e.end?.dateTime || e.end?.date
-  }));
-}
-function buildReminders(event) {
-  if (!event.reminderMode || event.reminderMode === "default") return void 0;
-  if (event.reminderMode === "none") return { useDefault: false, overrides: [] };
-  return {
-    useDefault: false,
-    overrides: (event.reminders || []).map((r) => ({ method: r.method, minutes: Number(r.minutes) }))
-  };
-}
-async function insertEvent(settings, event, userTimeZone2) {
-  const attendees = (event.guests || "").split(",").map((s) => s.trim()).filter(Boolean).map((email3) => ({ email: email3 }));
-  const body = {
-    summary: event.title,
-    location: event.location || void 0,
-    description: event.description || void 0,
-    start: toGoogleTime(event.start, event.allDay, userTimeZone2),
-    end: toGoogleTime(event.end, event.allDay, userTimeZone2),
-    reminders: buildReminders(event),
-    attendees: attendees.length ? attendees : void 0
-  };
-  const params = attendees.length ? "?sendUpdates=all" : "";
-  return googleFetch(settings.clientId, `${API4}${params}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
-  });
-}
-
 // src/features/calendar/index.js
 var PENDING_KEY = "calendarPendingEvent";
 var MAX_PAGE_CHARS2 = 6e3;
 var UNIT_MINUTES = { minutes: 1, hours: 60, days: 1440, weeks: 10080 };
-function userTimeZone() {
+function userTimeZone2() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 var calendar_default = {
@@ -88285,7 +88445,7 @@ var calendar_default = {
             reminders: reminders.map((r) => ({ method: r.method, minutes: Number(r.amount) * UNIT_MINUTES[r.unit] })),
             guests: els22.guests.value.trim()
           };
-          await insertEvent(app2.settings, edited, userTimeZone());
+          await insertEvent(app2.settings, edited, userTimeZone2());
           await chrome.storage.local.remove(PENDING_KEY);
           els2.body.innerHTML = `<p class="success">Added to your calendar. <a href="https://calendar.google.com/calendar/" target="_blank" rel="noopener">Open calendar</a></p>`;
         } catch (err) {
@@ -88306,7 +88466,7 @@ var calendar_default = {
       els2.body.innerHTML = "";
       try {
         setStatus2("Reading the event\u2026");
-        const event = await extractEvent(makeModel(app2.settings), { text, userTimeZone: userTimeZone() });
+        const event = await extractEvent(makeModel(app2.settings), { text, userTimeZone: userTimeZone2() });
         setStatus2("Checking your calendar\u2026");
         const conflicts = await listConflicts(app2.settings, event);
         await chrome.storage.local.set({ [PENDING_KEY]: { event, conflicts } });
@@ -88355,7 +88515,8 @@ var DEFAULTS = {
   clientId: BUILT_IN_CLIENT_ID,
   useSample: true,
   jobsSheetUrl: "",
-  linkedinSchool: ""
+  linkedinSchool: "",
+  autofillInfo: ""
 };
 var KEYS = Object.keys(DEFAULTS);
 async function loadSettings() {
@@ -88479,6 +88640,7 @@ var els = {
   useSample: $("useSample"),
   jobsSheetUrl: $("jobsSheetUrl"),
   linkedinSchool: $("linkedinSchool"),
+  autofillInfo: $("autofillInfo"),
   redirect: $("redirectUrl"),
   copyRedirect: $("copyRedirect"),
   saveBtn: $("saveBtn"),
@@ -88506,6 +88668,7 @@ function fillSettingsForm(s) {
   els.useSample.checked = s.useSample;
   els.jobsSheetUrl.value = s.jobsSheetUrl;
   els.linkedinSchool.value = s.linkedinSchool;
+  els.autofillInfo.value = s.autofillInfo;
   els.redirect.value = redirectUrl();
   els.mode.textContent = s.useSample ? "Sample inbox (fake emails)" : "Your Gmail";
 }
@@ -88522,7 +88685,8 @@ async function onSave() {
       clientId: els.clientId.value.trim(),
       useSample: els.useSample.checked,
       jobsSheetUrl: els.jobsSheetUrl.value.trim(),
-      linkedinSchool: els.linkedinSchool.value.trim()
+      linkedinSchool: els.linkedinSchool.value.trim(),
+      autofillInfo: els.autofillInfo.value.trim()
     });
     fillSettingsForm(app.settings);
     mounted.forEach((m) => m.hooks?.onSettingsChanged?.());

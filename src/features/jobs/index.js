@@ -6,6 +6,7 @@ import { extractJob } from "./extract.js";
 import { loadTracker, findDuplicate, buildRow, appendRow, highlightStatus, sheetLink, todayMDY } from "./sheet.js";
 import { openAlumniSearch } from "./alumni.js";
 import { syncFromInbox, loadReview, dismissReview } from "./sync.js";
+import { autofillPage } from "./autofill.js";
 import { makeModel } from "../../shared/model.js";
 import { reportError, errorMessage } from "../../shared/errors.js";
 import { html, escapeHtml } from "../../shared/ui.js";
@@ -23,6 +24,7 @@ export default {
         <button type="button" class="add-job-btn primary">Add this job</button>
         <button type="button" class="alumni-btn">Find alumni</button>
         <button type="button" class="sync-btn">Sync from inbox</button>
+        <button type="button" class="fill-btn">Fill this page</button>
         <span class="jobs-status"></span>
       </div>`),
       html(`<div class="jobs-body"></div>`),
@@ -32,6 +34,7 @@ export default {
       addJob: container.querySelector(".add-job-btn"),
       alumni: container.querySelector(".alumni-btn"),
       sync: container.querySelector(".sync-btn"),
+      fill: container.querySelector(".fill-btn"),
       status: container.querySelector(".jobs-status"),
       body: container.querySelector(".jobs-body"),
       review: container.querySelector(".jobs-review"),
@@ -48,6 +51,7 @@ export default {
       els.addJob.disabled = value;
       els.alumni.disabled = value;
       els.sync.disabled = value;
+      els.fill.disabled = value;
     }
 
     async function renderReview() {
@@ -186,9 +190,32 @@ export default {
       }
     }
 
+    async function onFillPage() {
+      if (running) return;
+      if (!app.settings.geminiKey) return setStatus("Add your Gemini API key in Settings first.", true);
+      setRunning(true);
+      try {
+        setStatus("Reading this page…");
+        const model = makeModel(app.settings);
+        setStatus("Asking Gemini…");
+        const { filledCount, fieldCount } = await autofillPage(model, app.settings);
+        setStatus(
+          fieldCount === 0
+            ? "No fillable fields found on this page."
+            : `Filled ${filledCount} of ${fieldCount} fields. Review before submitting.`
+        );
+      } catch (err) {
+        reportError(err);
+        setStatus(errorMessage(err), true);
+      } finally {
+        setRunning(false);
+      }
+    }
+
     els.addJob.addEventListener("click", addThisJob);
     els.alumni.addEventListener("click", onFindAlumni);
     els.sync.addEventListener("click", onSync);
+    els.fill.addEventListener("click", onFillPage);
     renderReview();
 
     return {};

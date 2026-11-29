@@ -43,7 +43,7 @@ export default {
     let busy = false;
 
     const getAgent = () =>
-      (agent ??= makeAgent({ inbox: makeInbox(app.settings), model: makeModel(app.settings), checkpointer: app.checkpointer }));
+      (agent ??= makeAgent({ inbox: makeInbox(app.settings), model: makeModel(app.settings), checkpointer: app.checkpointer, settings: app.settings }));
 
     // ---------- Rendering ----------
 
@@ -52,7 +52,7 @@ export default {
       els.chat.append(
         html(
           app.settings.geminiKey
-            ? `<div class="welcome">Ask about your inbox. Try: <em>When's my flight?</em> · <em>What bills are due soon?</em> · <em>Anything from work I haven't read?</em></div>`
+            ? `<div class="welcome">Ask about your inbox, or add events to your calendar. Try: <em>When's my flight?</em> · <em>What bills are due soon?</em> · <em>Add my dentist appointment to my calendar</em></div>`
             : `<div class="welcome">Open <strong>Settings</strong> (⚙) and add your Gemini API key to get started.</div>`
         )
       );

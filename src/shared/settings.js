@@ -12,6 +12,7 @@ export const DEFAULTS = {
   useSample: true,
   jobsSheetUrl: "",
   linkedinSchool: "",
+  autofillInfo: "",
 };
 
 const KEYS = Object.keys(DEFAULTS);
