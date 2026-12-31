@@ -21,6 +21,8 @@
   --success: #176b3a;
   --success-soft: #e5f5eb;
   --shadow: 0 1px 2px rgb(59 10 28 / 0.05);
+  /* Application graph, none to busiest. The logo's pink is the middle of the scale. */
+  --heat-0: #f3e6ea; --heat-1: #fac6d6; --heat-2: #f27ca0; --heat-3: #bd2f61; --heat-4: #6b1236;
   --radius: 12px;
   --radius-sm: 8px;
   --gutter: 14px;
@@ -47,6 +49,7 @@
     --success: #8fdcaa;
     --success-soft: #18301f;
     --shadow: none;
+    --heat-0: #2a2c36; --heat-1: #5a2a3b; --heat-2: #a8476a; --heat-3: #f27ca0; --heat-4: #ffd3e0;
   }
 }
 
@@ -397,6 +400,25 @@ body:has(#settings:not([hidden])) :is(#tabs, #features) { display: none; }
 
 /* ---------- Jobs tab ---------- */
 
+.jobs-activity { flex: 0 0 auto; padding: 0 var(--gutter) 10px; }
+.jobs-activity:empty { display: none; }
+.activity { max-width: 560px; padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.activity summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; font-size: 13px; }
+.activity summary::-webkit-details-marker { display: none; }
+.activity summary .icon { width: 16px; height: 16px; color: var(--muted); }
+.activity[open] summary .icon { transform: rotate(180deg); }
+.activity-meta { margin-left: auto; font-size: 12px; color: var(--muted); }
+.activity svg[role="img"] { display: block; width: 100%; height: auto; margin-top: 10px; }
+.activity svg text { font-size: 10px; fill: var(--muted); }
+.activity rect:hover { stroke: var(--text); stroke-width: 1.5; }
+.activity .l0 { fill: var(--heat-0); background: var(--heat-0); }
+.activity .l1 { fill: var(--heat-1); background: var(--heat-1); }
+.activity .l2 { fill: var(--heat-2); background: var(--heat-2); }
+.activity .l3 { fill: var(--heat-3); background: var(--heat-3); }
+.activity .l4 { fill: var(--heat-4); background: var(--heat-4); }
+.activity-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 11px; color: var(--muted); }
+.activity-legend { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
+.activity-legend i { width: 9px; height: 9px; border-radius: 2px; }
 .jobs-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 var(--gutter) 10px; }
 .jobs-actions button { padding-inline: 8px; }
 .jobs-actions .icon { color: var(--accent); }

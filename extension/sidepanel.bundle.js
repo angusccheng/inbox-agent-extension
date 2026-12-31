@@ -1148,8 +1148,8 @@ var init_message = __esm({
 });
 
 // node_modules/@langchain/core/dist/messages/format.js
-function convertToFormattedString(message, format2 = "pretty") {
-  if (format2 === "pretty") return convertToPrettyString(message);
+function convertToFormattedString(message, format3 = "pretty") {
+  if (format3 === "pretty") return convertToPrettyString(message);
   return JSON.stringify(message);
 }
 function convertToPrettyString(message) {
@@ -1473,8 +1473,8 @@ var init_base = __esm({
         const printable = stringifyWithDepthLimit(this._printableFields, Math.max(4, depth));
         return `${this.constructor.lc_name()} ${printable}`;
       }
-      toFormattedString(format2 = "pretty") {
-        return convertToFormattedString(this, format2);
+      toFormattedString(format3 = "pretty") {
+        return convertToFormattedString(this, format3);
       }
     };
     DEFAULT_MERGE_IGNORE_KEYS = [
@@ -1501,8 +1501,8 @@ var init_base = __esm({
 });
 
 // node_modules/@langchain/core/dist/messages/block_translators/bedrock_converse.js
-function convertFileFormatToMimeType(format2) {
-  switch (format2) {
+function convertFileFormatToMimeType(format3) {
+  switch (format3) {
     case "csv":
       return "text/csv";
     case "doc":
@@ -11180,7 +11180,7 @@ var init_utils4 = __esm({
       return array2;
     })();
     limit = 1024;
-    encode = (str, _defaultEncoder, charset, _kind, format2) => {
+    encode = (str, _defaultEncoder, charset, _kind, format3) => {
       if (str.length === 0) {
         return str;
       }
@@ -11208,7 +11208,7 @@ var init_utils4 = __esm({
           c >= 48 && c <= 57 || // 0-9
           c >= 65 && c <= 90 || // a-z
           c >= 97 && c <= 122 || // A-Z
-          format2 === RFC1738 && (c === 40 || c === 41)) {
+          format3 === RFC1738 && (c === 40 || c === 41)) {
             arr3[arr3.length] = segment.charAt(i);
             continue;
           }
@@ -11239,7 +11239,7 @@ var init_utils4 = __esm({
 function is_non_nullish_primitive(v) {
   return typeof v === "string" || typeof v === "number" || typeof v === "boolean" || typeof v === "symbol" || typeof v === "bigint";
 }
-function inner_stringify(object2, prefix, generateArrayPrefix, commaRoundTrip, allowEmptyArrays, strictNullHandling, skipNulls, encodeDotInKeys, encoder4, filter, sort, allowDots, serializeDate, format2, formatter, encodeValuesOnly, charset, sideChannel) {
+function inner_stringify(object2, prefix, generateArrayPrefix, commaRoundTrip, allowEmptyArrays, strictNullHandling, skipNulls, encodeDotInKeys, encoder4, filter, sort, allowDots, serializeDate, format3, formatter, encodeValuesOnly, charset, sideChannel) {
   let obj = object2;
   let tmp_sc = sideChannel;
   let step = 0;
@@ -11274,17 +11274,17 @@ function inner_stringify(object2, prefix, generateArrayPrefix, commaRoundTrip, a
     if (strictNullHandling) {
       return encoder4 && !encodeValuesOnly ? (
         // @ts-expect-error
-        encoder4(prefix, defaults.encoder, charset, "key", format2)
+        encoder4(prefix, defaults.encoder, charset, "key", format3)
       ) : prefix;
     }
     obj = "";
   }
   if (is_non_nullish_primitive(obj) || is_buffer(obj)) {
     if (encoder4) {
-      const key_value = encodeValuesOnly ? prefix : encoder4(prefix, defaults.encoder, charset, "key", format2);
+      const key_value = encodeValuesOnly ? prefix : encoder4(prefix, defaults.encoder, charset, "key", format3);
       return [
         formatter?.(key_value) + "=" + // @ts-expect-error
-        formatter?.(encoder4(obj, defaults.encoder, charset, "value", format2))
+        formatter?.(encoder4(obj, defaults.encoder, charset, "value", format3))
       ];
     }
     return [formatter?.(prefix) + "=" + formatter?.(String(obj))];
@@ -11339,7 +11339,7 @@ function inner_stringify(object2, prefix, generateArrayPrefix, commaRoundTrip, a
       sort,
       allowDots,
       serializeDate,
-      format2,
+      format3,
       formatter,
       encodeValuesOnly,
       charset,
@@ -11362,14 +11362,14 @@ function normalize_stringify_options(opts = defaults) {
   if (typeof opts.charset !== "undefined" && opts.charset !== "utf-8" && opts.charset !== "iso-8859-1") {
     throw new TypeError("The charset option must be either utf-8, iso-8859-1, or undefined");
   }
-  let format2 = default_format;
+  let format3 = default_format;
   if (typeof opts.format !== "undefined") {
     if (!has(formatters, opts.format)) {
       throw new TypeError("Unknown format option provided.");
     }
-    format2 = opts.format;
+    format3 = opts.format;
   }
-  const formatter = formatters[format2];
+  const formatter = formatters[format3];
   let filter = defaults.filter;
   if (typeof opts.filter === "function" || isArray(opts.filter)) {
     filter = opts.filter;
@@ -11401,7 +11401,7 @@ function normalize_stringify_options(opts = defaults) {
     encoder: typeof opts.encoder === "function" ? opts.encoder : defaults.encoder,
     encodeValuesOnly: typeof opts.encodeValuesOnly === "boolean" ? opts.encodeValuesOnly : defaults.encodeValuesOnly,
     filter,
-    format: format2,
+    format: format3,
     formatter,
     serializeDate: typeof opts.serializeDate === "function" ? opts.serializeDate : defaults.serializeDate,
     skipNulls: typeof opts.skipNulls === "boolean" ? opts.skipNulls : defaults.skipNulls,
@@ -39485,8 +39485,8 @@ var init_pt = __esm({
           case "not_multiple_of":
             return `N\xFAmero inv\xE1lido: deve ser m\xFAltiplo de ${issue2.divisor}`;
           case "unrecognized_keys": {
-            const plural2 = issue2.keys.length > 1 ? "s" : "";
-            return `Chave${plural2} inv\xE1lida${plural2}: ${joinValues(issue2.keys, ", ")}`;
+            const plural3 = issue2.keys.length > 1 ? "s" : "";
+            return `Chave${plural3} inv\xE1lida${plural3}: ${joinValues(issue2.keys, ", ")}`;
           }
           case "invalid_key":
             return `Entrada inv\xE1lida n${translateOriginWithArticle(issue2.origin, "definite")}`;
@@ -39636,8 +39636,8 @@ var init_pt_BR = __esm({
           case "not_multiple_of":
             return `N\xFAmero inv\xE1lido: deve ser m\xFAltiplo de ${issue2.divisor}`;
           case "unrecognized_keys": {
-            const plural2 = issue2.keys.length > 1 ? "s" : "";
-            return `Chave${plural2} inv\xE1lida${plural2}: ${joinValues(issue2.keys, ", ")}`;
+            const plural3 = issue2.keys.length > 1 ? "s" : "";
+            return `Chave${plural3} inv\xE1lida${plural3}: ${joinValues(issue2.keys, ", ")}`;
           }
           case "invalid_key":
             return `Entrada inv\xE1lida n${translateOriginWithArticle(issue2.origin, "definite")}`;
@@ -42262,8 +42262,8 @@ function generateMultipleOfCheck(doc, ctx, def, accessor) {
   }
 }
 function generateNumberFormatCheck(doc, def, accessor) {
-  const format2 = def.format;
-  switch (format2) {
+  const format3 = def.format;
+  switch (format3) {
     case "safeint":
       doc.write(`if (!Number.isSafeInteger(${accessor})) return INVALID;`);
       break;
@@ -42280,16 +42280,16 @@ function generateNumberFormatCheck(doc, def, accessor) {
       doc.write(`if (!Number.isFinite(${accessor})) return INVALID;`);
       break;
     default: {
-      void format2;
-      throw new ZodCompileUnsupportedError(`number format ${format2}`);
+      void format3;
+      throw new ZodCompileUnsupportedError(`number format ${format3}`);
     }
   }
 }
 function generateBigIntFormatCheck(doc, def, accessor) {
-  const format2 = def.format;
-  if (!format2)
+  const format3 = def.format;
+  if (!format3)
     return;
-  switch (format2) {
+  switch (format3) {
     case "int64":
       doc.write(`if (${accessor} < -9223372036854775808n || ${accessor} > 9223372036854775807n) return INVALID;`);
       break;
@@ -42297,8 +42297,8 @@ function generateBigIntFormatCheck(doc, def, accessor) {
       doc.write(`if (${accessor} < 0n || ${accessor} > 18446744073709551615n) return INVALID;`);
       break;
     default: {
-      void format2;
-      throw new ZodCompileUnsupportedError(`bigint format ${format2}`);
+      void format3;
+      throw new ZodCompileUnsupportedError(`bigint format ${format3}`);
     }
   }
 }
@@ -42453,8 +42453,8 @@ function generateStringFormatCheck(doc, ctx, def, accessor, needsValue = true) {
     doc.write(`if (!${patternConst}.test(${accessor})) return INVALID;`);
     return accessor;
   }
-  const format2 = def.format;
-  switch (format2) {
+  const format3 = def.format;
+  switch (format3) {
     case "regex":
       throw new ZodCompileUnsupportedError("regex format without a pattern");
     case "lowercase":
@@ -42477,8 +42477,8 @@ function generateStringFormatCheck(doc, ctx, def, accessor, needsValue = true) {
       break;
     }
     default: {
-      void format2;
-      throw new ZodCompileUnsupportedError(`string format ${format2}`);
+      void format3;
+      throw new ZodCompileUnsupportedError(`string format ${format3}`);
     }
   }
   return accessor;
@@ -44622,12 +44622,12 @@ function _stringbool(Classes, _params) {
   return codec2;
 }
 // @__NO_SIDE_EFFECTS__
-function _stringFormat(Class2, format2, fnOrRegex, _params = {}) {
+function _stringFormat(Class2, format3, fnOrRegex, _params = {}) {
   const params = normalizeParams(_params);
   const def = {
     check: "string_format",
     type: "string",
-    format: format2,
+    format: format3,
     fn: typeof fnOrRegex === "function" ? fnOrRegex : (val) => fnOrRegex.test(val),
     ...params
   };
@@ -45254,7 +45254,7 @@ function stringifyKeyNames(bySchema, json2, visited) {
   const values = json2.enum ?? (json2.const !== void 0 ? [json2.const] : void 0);
   if (!numericType && !values?.some((v) => typeof v === "number"))
     return json2;
-  const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf, format: format2, id, ...rest } = json2;
+  const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf, format: format3, id, ...rest } = json2;
   if (rest.enum)
     rest.enum = rest.enum.map((v) => typeof v === "number" ? String(v) : v);
   else if (typeof rest.const === "number")
@@ -45370,9 +45370,9 @@ var init_json_schema_processors = __esm({
     intersectMime = (agg, mime) => {
       agg.mime = agg.mime ? agg.mime.filter((m) => mime.includes(m)) : [...mime];
     };
-    setFormat = (agg, format2) => {
-      agg.format = format2;
-      if (format2.includes("int"))
+    setFormat = (agg, format3) => {
+      agg.format = format3;
+      if (format3.includes("int"))
         agg.isInt = true;
     };
     minContributor = (agg, def) => narrowMin(agg, "minimum", def.minimum);
@@ -45422,16 +45422,16 @@ var init_json_schema_processors = __esm({
     stringProcessor = (schema, ctx, _json, _params) => {
       const json2 = _json;
       json2.type = "string";
-      const { minimum, maximum, format: format2, patterns, contentEncoding, laxFormat } = aggregateChecks(schema);
+      const { minimum, maximum, format: format3, patterns, contentEncoding, laxFormat } = aggregateChecks(schema);
       if (typeof minimum === "number")
         json2.minLength = minimum;
       if (typeof maximum === "number")
         json2.maxLength = maximum;
-      if (format2) {
-        json2.format = formatMap[format2] ?? format2;
+      if (format3) {
+        json2.format = formatMap[format3] ?? format3;
         if (json2.format === "")
           delete json2.format;
-        if (format2 === "time" || laxFormat) {
+        if (format3 === "time" || laxFormat) {
           delete json2.format;
         }
       }
@@ -56106,8 +56106,8 @@ function getAudioPayload(message) {
   const transcript = typeof record2.transcript === "string" ? record2.transcript : void 0;
   if (data == null && url2 == null && transcript == null) return void 0;
   const explicitMimeType = typeof record2.mime_type === "string" ? record2.mime_type : typeof record2.mimeType === "string" ? record2.mimeType : void 0;
-  const format2 = typeof record2.format === "string" ? record2.format.toLowerCase() : void 0;
-  const mimeType = explicitMimeType ?? (format2 != null ? MIME_TYPE_BY_AUDIO_FORMAT[format2] : void 0) ?? (data != null ? "audio/wav" : "audio/pcm");
+  const format3 = typeof record2.format === "string" ? record2.format.toLowerCase() : void 0;
+  const mimeType = explicitMimeType ?? (format3 != null ? MIME_TYPE_BY_AUDIO_FORMAT[format3] : void 0) ?? (data != null ? "audio/wav" : "audio/pcm");
   return {
     ...typeof record2.id === "string" ? { id: record2.id } : {},
     ...data != null ? { data } : {},
@@ -57422,8 +57422,8 @@ function iban2(params) {
 function jwt(params) {
   return _jwt(ZodJWT, params);
 }
-function stringFormat(format2, fnOrRegex, _params = {}) {
-  return _stringFormat(ZodCustomStringFormat, format2, fnOrRegex, _params);
+function stringFormat(format3, fnOrRegex, _params = {}) {
+  return _stringFormat(ZodCustomStringFormat, format3, fnOrRegex, _params);
 }
 function hostname2(_params) {
   return _stringFormat(ZodCustomStringFormat, "hostname", hostname, _params);
@@ -57436,11 +57436,11 @@ function currencyCode2(_params) {
 }
 function hash(alg, params) {
   const enc = params?.enc ?? "hex";
-  const format2 = `${alg}_${enc}`;
-  const regex2 = regexes_exports[format2];
+  const format3 = `${alg}_${enc}`;
+  const regex2 = regexes_exports[format3];
   if (!regex2)
-    throw new Error(`Unrecognized hash format: ${format2}`);
-  return _stringFormat(ZodCustomStringFormat, format2, regex2, params);
+    throw new Error(`Unrecognized hash format: ${format3}`);
+  return _stringFormat(ZodCustomStringFormat, format3, regex2, params);
 }
 function number2(params) {
   return _number(ZodNumber2, params);
@@ -59156,58 +59156,58 @@ function convertBaseSchema(schema, ctx) {
     case "string": {
       let stringSchema = z.string();
       if (schema.format) {
-        const format2 = schema.format;
-        if (format2 === "email") {
+        const format3 = schema.format;
+        if (format3 === "email") {
           stringSchema = stringSchema.check(z.email());
-        } else if (format2 === "uri" || format2 === "uri-reference") {
+        } else if (format3 === "uri" || format3 === "uri-reference") {
           stringSchema = stringSchema.check(z.url());
-        } else if (format2 === "uuid" || format2 === "guid") {
+        } else if (format3 === "uuid" || format3 === "guid") {
           stringSchema = stringSchema.check(z.uuid());
-        } else if (format2 === "date-time") {
+        } else if (format3 === "date-time") {
           stringSchema = stringSchema.check(z.iso.datetime({ offset: true }));
-        } else if (format2 === "date") {
+        } else if (format3 === "date") {
           stringSchema = stringSchema.check(z.iso.date());
-        } else if (format2 === "time") {
+        } else if (format3 === "time") {
           stringSchema = stringSchema.check(z.regex(fullTime));
-        } else if (format2 === "duration") {
+        } else if (format3 === "duration") {
           stringSchema = stringSchema.check(z.iso.duration());
-        } else if (format2 === "hostname") {
+        } else if (format3 === "hostname") {
           stringSchema = stringSchema.check(z.hostname());
-        } else if (format2 === "ipv4") {
+        } else if (format3 === "ipv4") {
           stringSchema = stringSchema.check(z.ipv4());
-        } else if (format2 === "ipv6") {
+        } else if (format3 === "ipv6") {
           stringSchema = stringSchema.check(z.ipv6());
-        } else if (format2 === "mac") {
+        } else if (format3 === "mac") {
           stringSchema = stringSchema.check(z.mac());
-        } else if (format2 === "cidr") {
+        } else if (format3 === "cidr") {
           stringSchema = stringSchema.check(z.cidrv4());
-        } else if (format2 === "cidr-v6") {
+        } else if (format3 === "cidr-v6") {
           stringSchema = stringSchema.check(z.cidrv6());
-        } else if (format2 === "base64") {
+        } else if (format3 === "base64") {
           stringSchema = stringSchema.check(z.base64());
-        } else if (format2 === "base64url") {
+        } else if (format3 === "base64url") {
           stringSchema = stringSchema.check(z.base64url());
-        } else if (format2 === "e164") {
+        } else if (format3 === "e164") {
           stringSchema = stringSchema.check(z.e164());
-        } else if (format2 === "credit_card") {
+        } else if (format3 === "credit_card") {
           stringSchema = stringSchema.check(z.creditCard());
-        } else if (format2 === "iban") {
+        } else if (format3 === "iban") {
           stringSchema = stringSchema.check(z.iban());
-        } else if (format2 === "jwt") {
+        } else if (format3 === "jwt") {
           stringSchema = stringSchema.check(z.jwt());
-        } else if (format2 === "emoji") {
+        } else if (format3 === "emoji") {
           stringSchema = stringSchema.check(z.emoji());
-        } else if (format2 === "nanoid") {
+        } else if (format3 === "nanoid") {
           stringSchema = stringSchema.check(z.nanoid());
-        } else if (format2 === "cuid") {
+        } else if (format3 === "cuid") {
           stringSchema = stringSchema.check(z.cuid());
-        } else if (format2 === "cuid2") {
+        } else if (format3 === "cuid2") {
           stringSchema = stringSchema.check(z.cuid2());
-        } else if (format2 === "ulid") {
+        } else if (format3 === "ulid") {
           stringSchema = stringSchema.check(z.ulid());
-        } else if (format2 === "xid") {
+        } else if (format3 === "xid") {
           stringSchema = stringSchema.check(z.xid());
-        } else if (format2 === "ksuid") {
+        } else if (format3 === "ksuid") {
           stringSchema = stringSchema.check(z.ksuid());
         }
       }
@@ -81765,10 +81765,10 @@ var AgentNode = class extends RunnableCallable2 {
     else if (typeof model !== "string") resolvedModel = model;
     const strategies = transformResponseFormat(responseFormat, void 0, resolvedModel);
     if (strategies.length === 0) return;
-    if (!strategies.every((format2) => format2 instanceof ProviderStrategy)) return {
+    if (!strategies.every((format3) => format3 instanceof ProviderStrategy)) return {
       type: "tool",
-      tools: strategies.filter((format2) => format2 instanceof ToolStrategy).reduce((acc, format2) => {
-        acc[format2.name] = format2;
+      tools: strategies.filter((format3) => format3 instanceof ToolStrategy).reduce((acc, format3) => {
+        acc[format3.name] = format3;
         return acc;
       }, {})
     };
@@ -88296,6 +88296,98 @@ ${JSON.stringify(fields, null, 2)}`]
   return { filledCount, fieldCount: fields.length };
 }
 
+// src/features/jobs/activity.js
+var DAY_MS = 864e5;
+var YEAR_WHEN_MISSING = 2026;
+var dayNumber = (year, month, day) => Date.UTC(year, month - 1, day) / DAY_MS;
+var dayToDate = (day) => new Date(day * DAY_MS);
+function todayNumber(now = /* @__PURE__ */ new Date()) {
+  return dayNumber(now.getFullYear(), now.getMonth() + 1, now.getDate());
+}
+function parseDay(text) {
+  const s = String(text ?? "").trim();
+  let year, month, day, m;
+  if (m = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?$/.exec(s)) {
+    [month, day] = [Number(m[1]), Number(m[2])];
+    year = m[3] ? Number(m[3]) : YEAR_WHEN_MISSING;
+    if (year < 100) year += 2e3;
+  } else if (m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s)) {
+    [year, month, day] = m.slice(1).map(Number);
+  } else return null;
+  const n3 = dayNumber(year, month, day);
+  const d = dayToDate(n3);
+  return d.getUTCMonth() === month - 1 && d.getUTCDate() === day ? n3 : null;
+}
+function summarize({ headers, rows }, today = todayNumber()) {
+  const nameCol = headers.findIndex((h) => /name|company/i.test(h));
+  const dateCol = headers.findIndex((h) => /date/i.test(h));
+  const counts = /* @__PURE__ */ new Map();
+  let total = 0, undated = 0;
+  for (const row of rows) {
+    const day = parseDay(row[dateCol]);
+    if (day !== null && day <= today) {
+      counts.set(day, (counts.get(day) ?? 0) + 1);
+      total += 1;
+    } else if (String(row[nameCol] ?? "").trim()) undated += 1;
+  }
+  let week = 0;
+  for (let i = 0; i < 7; i++) week += counts.get(today - i) ?? 0;
+  let streak = 0;
+  for (let d = counts.has(today) ? today : today - 1; counts.has(d); d--) streak += 1;
+  return { hasDateColumn: dateCol >= 0, counts, total, undated, week, streak };
+}
+function level(count) {
+  if (!count) return 0;
+  return count < 4 ? 1 : count < 10 ? 2 : count < 20 ? 3 : 4;
+}
+
+// src/features/jobs/heatmap.js
+var WEEKS = 22;
+var CELL = 14;
+var TOP = 18;
+var format2 = (day, options) => dayToDate(day).toLocaleDateString("en-US", { timeZone: "UTC", ...options });
+var plural2 = (n3, word) => `${n3.toLocaleString()} ${word}${n3 === 1 ? "" : "s"}`;
+function renderHeatmap(summary2, { open: open2, onToggle }) {
+  const today = todayNumber();
+  const start = today - dayToDate(today).getUTCDay() - (WEEKS - 1) * 7;
+  let svg = "", lastMonth = -1, shown = 0;
+  for (let day = start; day <= today; day++) {
+    const x = Math.floor((day - start) / 7) * CELL;
+    const weekday = (day - start) % 7;
+    const month = dayToDate(day).getUTCMonth();
+    if (weekday === 0 && month !== lastMonth) {
+      const roomy = dayToDate(day + 7).getUTCMonth() === month && x <= (WEEKS - 2) * CELL;
+      if (roomy) svg += `<text x="${x}" y="10">${format2(day, { month: "short" })}</text>`;
+      lastMonth = month;
+    }
+    const count = summary2.counts.get(day) ?? 0;
+    shown += count;
+    const label = `${format2(day, { weekday: "short", month: "short", day: "numeric", year: "numeric" })}: ${plural2(count, "application")}`;
+    svg += `<rect class="l${level(count)}" x="${x}" y="${TOP + weekday * CELL}" width="12" height="12" rx="3" data-label="${label}"/>`;
+  }
+  const el = html(`<details class="activity"${open2 ? " open" : ""}>
+    <summary>
+      <span><strong>${summary2.total.toLocaleString()}</strong> application${summary2.total === 1 ? "" : "s"}</span>
+      <span class="activity-meta">${summary2.streak ? `${summary2.streak}-day streak` : `${summary2.week} this week`}</span>
+      ${icon("chevron")}
+    </summary>
+    <svg viewBox="0 0 ${WEEKS * CELL - 2} ${TOP + 7 * CELL - 2}" role="img"
+      aria-label="${plural2(shown, "application")} since ${format2(start, { month: "long", day: "numeric" })}, ${summary2.week} in the last 7 days.">${svg}</svg>
+    <div class="activity-foot">
+      <span class="activity-tip"></span>
+      <span class="activity-legend" aria-hidden="true">Less ${[0, 1, 2, 3, 4].map((l) => `<i class="l${l}"></i>`).join("")} More</span>
+    </div>
+  </details>`);
+  const tip = el.querySelector(".activity-tip");
+  const resting = `${summary2.week} in the last 7 days${summary2.undated ? ` \xB7 ${summary2.undated} undated` : ""}`;
+  tip.textContent = resting;
+  const graph = el.querySelector('svg[role="img"]');
+  graph.addEventListener("pointerover", (e) => tip.textContent = e.target.dataset?.label ?? resting);
+  graph.addEventListener("pointerleave", () => tip.textContent = resting);
+  el.addEventListener("toggle", () => onToggle(el.open));
+  return el;
+}
+
 // src/features/jobs/index.js
 var MAX_PAGE_CHARS = 6e3;
 var jobs_default = {
@@ -88305,6 +88397,7 @@ var jobs_default = {
   mount(container, app2) {
     container.classList.add("jobs");
     container.append(
+      html(`<div class="jobs-activity"></div>`),
       html(`<div class="jobs-actions">
         <button type="button" class="add-job-btn primary">${icon("plus")}Add this job</button>
         <button type="button" class="check-btn">${icon("search")}Check tracker</button>
@@ -88317,6 +88410,7 @@ var jobs_default = {
       html(`<div class="jobs-review"></div>`)
     );
     const els2 = {
+      activity: container.querySelector(".jobs-activity"),
       addJob: container.querySelector(".add-job-btn"),
       check: container.querySelector(".check-btn"),
       alumni: container.querySelector(".alumni-btn"),
@@ -88335,6 +88429,29 @@ var jobs_default = {
       els2.alumni.disabled = value;
       els2.sync.disabled = value;
       els2.fill.disabled = value;
+    }
+    let activityRequest = 0;
+    async function refreshActivity(tracker) {
+      const request = ++activityRequest;
+      if (!app2.settings.jobsSheetUrl) return els2.activity.replaceChildren();
+      try {
+        if (!tracker) {
+          await getToken({ clientId: app2.settings.clientId, interactive: false });
+          tracker = await loadTracker(app2.settings);
+        }
+        const summary2 = summarize(tracker);
+        const { jobsActivityOpen = true } = await chrome.storage.local.get("jobsActivityOpen");
+        if (request !== activityRequest) return;
+        if (!summary2.hasDateColumn || !summary2.total) return els2.activity.replaceChildren();
+        els2.activity.replaceChildren(
+          renderHeatmap(summary2, {
+            open: jobsActivityOpen,
+            onToggle: (open2) => chrome.storage.local.set({ jobsActivityOpen: open2 })
+          })
+        );
+      } catch (err) {
+        reportError(err);
+      }
     }
     async function renderReview() {
       const review = await loadReview();
@@ -88454,6 +88571,7 @@ var jobs_default = {
           card.querySelector(".cancel-btn").disabled = true;
           const row = buildRow(tracker.headers, { ...currentJob(), dateApplied: todayMDY() });
           const rowIndex = await appendRow(tracker, app2.settings, row);
+          refreshActivity({ ...tracker, rows: [...tracker.rows, row] });
           await highlightStatus(tracker, app2.settings, rowIndex);
           card.replaceWith(
             html(`<p class="notice success">Added to your tracker. <a href="${sheetLink(tracker.spreadsheetId)}" target="_blank" rel="noopener">Open sheet</a></p>`)
@@ -88583,7 +88701,13 @@ var jobs_default = {
     els2.sync.addEventListener("click", onSync);
     els2.fill.addEventListener("click", onFillPage);
     renderReview();
-    return {};
+    return {
+      onShow: () => refreshActivity(),
+      onSettingsChanged() {
+        els2.activity.replaceChildren();
+        if (!container.hidden) refreshActivity();
+      }
+    };
   }
 };
 

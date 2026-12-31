@@ -2,13 +2,17 @@
 // - pull out company + role and append a row to your tracker sheet,
 // - show the rows your tracker already has for that company, or
 // - open a LinkedIn alumni search for that company + role.
+// A graph of applications per day sits at the top, read from the same tracker sheet.
 
 import { extractJob } from "./extract.js";
 import { loadTracker, findDuplicate, companyRows, buildRow, appendRow, highlightStatus, sheetLink, todayMDY } from "./sheet.js";
 import { openAlumniSearch } from "./alumni.js";
 import { syncFromInbox, loadReview, dismissReview, loadStatusColors, LABEL } from "./sync.js";
 import { autofillPage } from "./autofill.js";
+import { summarize } from "./activity.js";
+import { renderHeatmap } from "./heatmap.js";
 import { makeModel } from "../../shared/model.js";
+import { getToken } from "../../shared/auth.js";
 import { UserError, reportError, errorMessage } from "../../shared/errors.js";
 import { html, escapeHtml, icon, showStatus } from "../../shared/ui.js";
 
@@ -22,6 +26,7 @@ export default {
   mount(container, app) {
     container.classList.add("jobs");
     container.append(
+      html(`<div class="jobs-activity"></div>`),
       html(`<div class="jobs-actions">
         <button type="button" class="add-job-btn primary">${icon("plus")}Add this job</button>
         <button type="button" class="check-btn">${icon("search")}Check tracker</button>
@@ -34,6 +39,7 @@ export default {
       html(`<div class="jobs-review"></div>`)
     );
     const els = {
+      activity: container.querySelector(".jobs-activity"),
       addJob: container.querySelector(".add-job-btn"),
       check: container.querySelector(".check-btn"),
       alumni: container.querySelector(".alumni-btn"),
@@ -54,6 +60,33 @@ export default {
       els.alumni.disabled = value;
       els.sync.disabled = value;
       els.fill.disabled = value;
+    }
+
+    /** Draw the application graph. Pass a tracker that was just loaded to avoid reading the sheet again. */
+    let activityRequest = 0;
+    async function refreshActivity(tracker) {
+      const request = ++activityRequest;
+      if (!app.settings.jobsSheetUrl) return els.activity.replaceChildren();
+      try {
+        if (!tracker) {
+          // Just opening the tab shouldn't pop up Google's sign-in window.
+          await getToken({ clientId: app.settings.clientId, interactive: false });
+          tracker = await loadTracker(app.settings);
+        }
+        const summary = summarize(tracker);
+        const { jobsActivityOpen = true } = await chrome.storage.local.get("jobsActivityOpen");
+        if (request !== activityRequest) return; // a newer refresh started meanwhile
+        if (!summary.hasDateColumn || !summary.total) return els.activity.replaceChildren();
+        els.activity.replaceChildren(
+          renderHeatmap(summary, {
+            open: jobsActivityOpen,
+            onToggle: (open) => chrome.storage.local.set({ jobsActivityOpen: open }),
+          })
+        );
+      } catch (err) {
+        // The graph is a bonus: keep the last one on screen rather than blocking the tab.
+        reportError(err);
+      }
     }
 
     async function renderReview() {
@@ -192,6 +225,7 @@ export default {
           card.querySelector(".cancel-btn").disabled = true; // too late to cancel
           const row = buildRow(tracker.headers, { ...currentJob(), dateApplied: todayMDY() });
           const rowIndex = await appendRow(tracker, app.settings, row);
+          refreshActivity({ ...tracker, rows: [...tracker.rows, row] }); // count the new row right away
           await highlightStatus(tracker, app.settings, rowIndex);
           card.replaceWith(
             html(`<p class="notice success">Added to your tracker. <a href="${sheetLink(tracker.spreadsheetId)}" target="_blank" rel="noopener">Open sheet</a></p>`)
@@ -330,6 +364,12 @@ export default {
     els.fill.addEventListener("click", onFillPage);
     renderReview();
 
-    return {};
+    return {
+      onShow: () => refreshActivity(),
+      onSettingsChanged() {
+        els.activity.replaceChildren(); // the sheet may have changed
+        if (!container.hidden) refreshActivity();
+      },
+    };
   },
 };
