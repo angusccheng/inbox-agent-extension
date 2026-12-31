@@ -1,23 +1,26 @@
-/* ---------- Design tokens ---------- */
+/* ---------- Design tokens ----------
+   Tinted to match the logo. --accent-fill is the logo's exact pink, for buttons; --accent is a
+   shade that stays readable as text, icons, and outlines. Errors are orange to stand apart. */
 
 :root {
-  --bg: #f7f7fb;
+  --bg: #fdf8f9;
   --surface: #ffffff;
-  --sunken: #ecedf5;
-  --text: #17181f;
-  --muted: #5c6072;
-  --border: #e1e3ed;
-  --border-strong: #c9ccdb;
-  --accent: #4f46e5;
-  --accent-hover: #4338ca;
-  --accent-text: #ffffff;
-  --accent-soft: #ebecff;
-  --accent-soft-text: #3f37c9;
-  --error: #b42318;
-  --error-soft: #fdeceb;
+  --sunken: #f6e9ed;
+  --text: #23171b;
+  --muted: #705b63;
+  --border: #f0dfe4;
+  --border-strong: #dcc3cb;
+  --accent: #bd2f61;
+  --accent-fill: #f27ca0;
+  --accent-hover: #f594b1;
+  --accent-text: #3b0a1c;
+  --accent-soft: #fde8ee;
+  --accent-soft-text: #a32250;
+  --error: #9a3b00;
+  --error-soft: #ffeedd;
   --success: #176b3a;
   --success-soft: #e5f5eb;
-  --shadow: 0 1px 2px rgb(23 24 31 / 0.05);
+  --shadow: 0 1px 2px rgb(59 10 28 / 0.05);
   --radius: 12px;
   --radius-sm: 8px;
   --gutter: 14px;
@@ -26,20 +29,21 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #14151b;
-    --surface: #1d1f28;
-    --sunken: #0e0f14;
-    --text: #ecedf3;
-    --muted: #a2a6b8;
-    --border: #2e313d;
-    --border-strong: #474b5c;
-    --accent: #a5adff;
-    --accent-hover: #bcc2ff;
-    --accent-text: #15172c;
-    --accent-soft: #292c4d;
-    --accent-soft-text: #c5cbff;
-    --error: #ff9a90;
-    --error-soft: #3b1f1e;
+    --bg: #181315;
+    --surface: #231b1e;
+    --sunken: #100c0d;
+    --text: #f5ecef;
+    --muted: #b8a4ab;
+    --border: #3a2c31;
+    --border-strong: #5a464d;
+    --accent: #f590af;
+    --accent-fill: #f27ca0;
+    --accent-hover: #f7a3bc;
+    --accent-text: #3b0a1c;
+    --accent-soft: #47212e;
+    --accent-soft-text: #ffc4d5;
+    --error: #ffb37a;
+    --error-soft: #40260f;
     --success: #8fdcaa;
     --success-soft: #18301f;
     --shadow: none;
@@ -101,7 +105,7 @@ button {
 }
 button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-soft-text); }
 button:disabled { opacity: 0.5; cursor: default; }
-button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+button.primary { background: var(--accent-fill); color: var(--accent-text); border-color: var(--accent-fill); }
 button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--accent-text); }
 button.secondary { background: transparent; }
 button.danger { border-color: var(--error); color: var(--error); }
