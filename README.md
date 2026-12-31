@@ -45,15 +45,15 @@ npm run build
 3. Click **Load unpacked** and choose the **`extension`** folder inside `inbox-extension`
    (not `inbox-extension` itself).
 4. Click the puzzle-piece icon in Chrome's toolbar and pin **Inbox Assistant**.
-5. Click the 📬 icon. The side panel opens.
+5. Click the Inbox Assistant icon. The side panel opens.
 
 ## 3. Try it on the sample inbox
 
 The settings panel opens the first time. Paste your **Gemini API key**, leave **Use sample inbox**
 checked, and click **Save**. Ask *"when's my flight?"*.
 
-**Chat history:** chats save automatically. **🕘 History** lists past chats (click to reopen, ✕ to
-delete); **+ New** starts a fresh one. The panel reopens your last chat. The most recent 50 chats
+**Chat history:** chats save automatically. The **clock** button lists past chats (click to reopen, ✕ to
+delete); the **+** button starts a fresh one. The panel reopens your last chat. The most recent 50 chats
 are kept.
 
 ## 4. Connect your Gmail

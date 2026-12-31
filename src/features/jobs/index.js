@@ -10,25 +10,26 @@ import { syncFromInbox, loadReview, dismissReview, loadStatusColors, LABEL } fro
 import { autofillPage } from "./autofill.js";
 import { makeModel } from "../../shared/model.js";
 import { UserError, reportError, errorMessage } from "../../shared/errors.js";
-import { html, escapeHtml } from "../../shared/ui.js";
+import { html, escapeHtml, icon, showStatus } from "../../shared/ui.js";
 
 const MAX_PAGE_CHARS = 6000;
 
 export default {
   id: "jobs",
   title: "Jobs",
+  icon: "jobs",
 
   mount(container, app) {
     container.classList.add("jobs");
     container.append(
-      html(`<div class="toolbar">
-        <button type="button" class="add-job-btn primary">Add this job</button>
-        <button type="button" class="check-btn">Check tracker</button>
-        <button type="button" class="alumni-btn">Find alumni</button>
-        <button type="button" class="sync-btn">Sync from inbox</button>
-        <button type="button" class="fill-btn">Fill this page</button>
-        <span class="jobs-status"></span>
+      html(`<div class="jobs-actions">
+        <button type="button" class="add-job-btn primary">${icon("plus")}Add this job</button>
+        <button type="button" class="check-btn">${icon("search")}Check tracker</button>
+        <button type="button" class="alumni-btn">${icon("people")}Find alumni</button>
+        <button type="button" class="sync-btn">${icon("refresh")}Sync from inbox</button>
+        <button type="button" class="fill-btn">${icon("pencil")}Fill this page</button>
       </div>`),
+      html(`<div class="jobs-status status-line" role="status"></div>`),
       html(`<div class="jobs-body"></div>`),
       html(`<div class="jobs-review"></div>`)
     );
@@ -44,10 +45,7 @@ export default {
     };
     let running = false;
 
-    function setStatus(text, isError = false) {
-      els.status.textContent = text;
-      els.status.classList.toggle("error", isError);
-    }
+    const setStatus = (text, isError) => showStatus(els.status, text, isError);
 
     function setRunning(value) {
       running = value;
@@ -64,14 +62,20 @@ export default {
       els.review.innerHTML = "";
       if (!review.length) return;
       const details = html(`<details class="review-details"${wasOpen ? " open" : ""}>
-        <summary>Needs review · ${review.length}</summary>
+        <summary>Needs review <span class="count">${review.length}</span>${icon("chevron")}</summary>
       </details>`);
       const ul = html(`<ul class="review-list"></ul>`);
       for (const item of review) {
         const li = html(`<li class="review-item">
-          <div class="review-top"><span class="who">${escapeHtml(item.company || item.from)}</span><span class="reason">${escapeHtml(item.reason)}</span></div>
-          <div class="subject">${escapeHtml(item.subject)}</div>
-          <button type="button" class="dismiss-btn secondary">Dismiss</button>
+          <div class="review-text">
+            <div class="review-top">
+              <span class="who">${escapeHtml(item.company || item.from)}</span>
+              ${LABEL[item.category] ? `<span class="job-stage ${item.category}">${LABEL[item.category]}</span>` : ""}
+            </div>
+            <div class="subject">${escapeHtml(item.subject)}</div>
+            <div class="reason">${escapeHtml(item.reason)}</div>
+          </div>
+          <button type="button" class="dismiss-btn ghost icon-only" title="Dismiss" aria-label="Dismiss">${icon("close")}</button>
         </li>`);
         li.querySelector(".dismiss-btn").addEventListener("click", async () => {
           await dismissReview(item.messageId);
@@ -128,7 +132,7 @@ export default {
         </li>`;
       });
       return html(`<div class="tracker-history">
-        <h2>In your tracker · ${rows.length}</h2>
+        <h2 class="section-title">In your tracker <span class="count">${rows.length}</span></h2>
         <ul>${items.join("")}</ul>
       </div>`);
     }
@@ -136,12 +140,12 @@ export default {
     function renderPreview(loaded, { company, role }) {
       collapseReview();
       els.body.innerHTML = "";
-      const card = html(`<div class="job-card">
+      const card = html(`<div class="job-card card">
         <label>Company <input class="company" type="text"></label>
         <label>Role <input class="role" type="text"></label>
         <div class="job-date"></div>
         <p class="dup-warning" hidden>You already have a row that looks like this job.</p>
-        <div class="row">
+        <div class="form-actions">
           <button type="button" class="add-btn primary">Add to sheet</button>
           <button type="button" class="cancel-btn secondary">Cancel</button>
         </div>
@@ -190,7 +194,7 @@ export default {
           const rowIndex = await appendRow(tracker, app.settings, row);
           await highlightStatus(tracker, app.settings, rowIndex);
           card.replaceWith(
-            html(`<p class="success">Added to your tracker. <a href="${sheetLink(tracker.spreadsheetId)}" target="_blank" rel="noopener">Open sheet</a></p>`)
+            html(`<p class="notice success">Added to your tracker. <a href="${sheetLink(tracker.spreadsheetId)}" target="_blank" rel="noopener">Open sheet</a></p>`)
           );
         } catch (err) {
           reportError(err);
@@ -281,9 +285,9 @@ export default {
           reportError(result.lastError);
           setStatus(`${result.failedCount} email${result.failedCount === 1 ? "" : "s"} couldn't be read. Sync again later to retry them. (${errorMessage(result.lastError)})`, true);
         }
-        const parts = [`+${result.updatedCount} updated`];
+        const parts = [`${result.updatedCount} updated`];
         if (result.reviewCount) parts.push(`${result.reviewCount} to review`);
-        els.body.innerHTML = `<p class="success">${parts.join(", ")}.${
+        els.body.innerHTML = `<p class="notice success">${parts.join(", ")}.${
           result.changes.length ? "<br>" + result.changes.map((c) => `${escapeHtml(c.company)}: ${escapeHtml(c.from)} → ${escapeHtml(c.to)}`).join("<br>") : ""
         }</p>`;
         await renderReview();

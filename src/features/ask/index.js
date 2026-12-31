@@ -5,30 +5,38 @@ import * as history from "./history.js";
 import { makeModel, makeInbox } from "../../shared/model.js";
 import { getToken } from "../../shared/auth.js";
 import { UserError, reportError, errorMessage } from "../../shared/errors.js";
-import { escapeHtml, renderMarkdown, html } from "../../shared/ui.js";
+import { escapeHtml, renderMarkdown, html, icon, emptyState, needsKeyState } from "../../shared/ui.js";
 
 const TIMEOUT_MS = 120_000;
+const SUGGESTIONS = [
+  { icon: "search", text: "When's my flight?" },
+  { icon: "alert", text: "What bills are due soon?" },
+  { icon: "calendar", text: "Add my dentist appointment to my calendar" },
+];
+
+const searchCount = (n) => `${n} search${n === 1 ? "" : "es"}`;
 
 export default {
   id: "ask",
   title: "Ask",
+  icon: "chat",
 
   mount(container, app) {
     container.classList.add("ask");
     container.append(
       html(`<div class="toolbar">
-        <button type="button" class="history-btn" title="Past chats">🕘 History</button>
+        <button type="button" class="history-btn ghost icon-only" title="Past chats" aria-label="Past chats">${icon("history")}</button>
         <span class="chat-title"></span>
-        <button type="button" class="new-btn" title="Start a new chat">+ New</button>
+        <button type="button" class="new-btn ghost icon-only" title="New chat" aria-label="New chat">${icon("plus")}</button>
       </div>`),
       html(`<div class="history" hidden>
         <ul class="history-list"></ul>
-        <div class="history-footer"><button type="button" class="clear-btn secondary">Clear all chats</button></div>
+        <div class="history-footer"><button type="button" class="clear-btn ghost">Clear all chats</button></div>
       </div>`),
       html(`<div class="chat"></div>`),
       html(`<form class="ask-form">
-        <textarea rows="2" placeholder="Ask about your inbox…"></textarea>
-        <button type="submit" class="primary">Ask</button>
+        <textarea rows="1" placeholder="Ask about your inbox…" aria-label="Ask about your inbox"></textarea>
+        <button type="submit" class="primary icon-only" title="Send" aria-label="Send">${icon("send")}</button>
       </form>`)
     );
     const $ = (sel) => container.querySelector(sel);
@@ -49,17 +57,23 @@ export default {
 
     function showWelcome() {
       els.chat.innerHTML = "";
-      els.chat.append(
-        html(
-          app.settings.geminiKey
-            ? `<div class="welcome">Ask about your inbox, or add events to your calendar. Try: <em>When's my flight?</em> · <em>What bills are due soon?</em> · <em>Add my dentist appointment to my calendar</em></div>`
-            : `<div class="welcome">Open <strong>Settings</strong> (⚙) and add your Gemini API key to get started.</div>`
-        )
-      );
+      if (!app.settings.geminiKey) return els.chat.append(needsKeyState(app));
+      const welcome = emptyState("chat", "Ask about your inbox", "Find anything in your email, or add events to your calendar.");
+      const list = html(`<div class="suggestions"></div>`);
+      for (const s of SUGGESTIONS) {
+        const button = html(`<button type="button">${icon(s.icon)}<span>${escapeHtml(s.text)}</span></button>`);
+        button.addEventListener("click", () => {
+          els.question.value = s.text;
+          els.form.requestSubmit();
+        });
+        list.append(button);
+      }
+      welcome.append(list);
+      els.chat.append(welcome);
     }
 
     function addBubble(role) {
-      els.chat.querySelector(".welcome")?.remove();
+      els.chat.querySelector(".empty-state")?.remove();
       const div = html(`<div class="msg ${role}"></div>`);
       els.chat.append(div);
       return div;
@@ -68,7 +82,7 @@ export default {
     function stepsList(steps, open = false) {
       const d = html(`<details class="steps"${open ? " open" : ""}><summary></summary><ul></ul></details>`);
       for (const s of steps) d.querySelector("ul").append(Object.assign(document.createElement("li"), { textContent: s }));
-      d.querySelector("summary").textContent = `${steps.length} searches`;
+      d.querySelector("summary").textContent = searchCount(steps.length);
       return d;
     }
 
@@ -103,7 +117,7 @@ export default {
         renderTurns(await loadTurns(getAgent(), id));
       } catch (err) {
         reportError(err);
-        els.chat.innerHTML = `<p class="error">Couldn't load this chat: ${escapeHtml(errorMessage(err))}</p>`;
+        els.chat.innerHTML = `<p class="notice error">Couldn't load this chat: ${escapeHtml(errorMessage(err))}</p>`;
       }
       await setTitle();
     }
@@ -124,7 +138,7 @@ export default {
       for (const c of chats) {
         const li = html(`<li class="history-item${c.id === chatId ? " current" : ""}">
           <button type="button" class="open"><span class="t"></span><span class="d"></span></button>
-          <button type="button" class="delete" title="Delete this chat">✕</button>
+          <button type="button" class="delete ghost icon-only" title="Delete this chat" aria-label="Delete this chat">${icon("close")}</button>
         </li>`);
         li.querySelector(".t").textContent = c.title;
         li.querySelector(".d").textContent = history.friendlyDate(c.updatedAt);
@@ -172,7 +186,7 @@ export default {
       if (isNew) chatId = crypto.randomUUID();
       addBubble("user").textContent = question;
       const reply = addBubble("assistant");
-      const steps = html(`<details class="steps"><summary>Searching…</summary><ul></ul></details>`);
+      const steps = html(`<details class="steps running"><summary>Thinking…</summary><ul></ul></details>`);
       const answer = html(`<div class="answer"></div>`);
       reply.append(steps, answer);
       scrollDown();
@@ -187,7 +201,7 @@ export default {
           onToolCall: (desc) => {
             count += 1;
             steps.querySelector("ul").append(Object.assign(document.createElement("li"), { textContent: desc }));
-            steps.querySelector("summary").textContent = `Searching… (${count} steps)`;
+            steps.querySelector("summary").textContent = `Searching… (${count} step${count === 1 ? "" : "s"})`;
             scrollDown();
           },
         });
@@ -196,7 +210,8 @@ export default {
         reportError(err);
         answer.innerHTML = `<p class="error">${escapeHtml(errorMessage(err))}</p>`;
       } finally {
-        steps.querySelector("summary").textContent = count ? `${count} searches` : "No searches";
+        steps.querySelector("summary").textContent = searchCount(count);
+        steps.classList.remove("running");
         if (!count) steps.remove();
         // Save the chat in the history list, but only if the agent actually started it
         // (e.g. not when Google sign-in was cancelled before anything happened).

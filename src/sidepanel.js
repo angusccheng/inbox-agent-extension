@@ -1,6 +1,6 @@
 // The side panel: header, settings, tabs, and the list of features.
 //
-// Each feature lives in src/features/<name>/ and exports { id, title, mount }.
+// Each feature lives in src/features/<name>/ and exports { id, title, icon, mount }.
 // To add or remove a feature, edit the FEATURES list below. Features don't
 // depend on each other, only on src/shared/.
 
@@ -12,12 +12,13 @@ import { loadSettings, saveSettings, BUILT_IN_CLIENT_ID } from "./shared/setting
 import { getToken, signOut, redirectUrl } from "./shared/auth.js";
 import { ChromeStorageSaver } from "./shared/checkpointer.js";
 import { reportError, errorMessage } from "./shared/errors.js";
+import { icon } from "./shared/ui.js";
 
 const FEATURES = [ask, replies, jobs, calendar];
 
 const $ = (id) => document.getElementById(id);
 const els = {
-  settings: $("settings"), settingsBtn: $("settingsBtn"), mode: $("mode"),
+  settings: $("settings"), settingsBtn: $("settingsBtn"), closeSettings: $("closeSettings"), mode: $("mode"),
   geminiKey: $("geminiKey"), modelName: $("modelName"), clientId: $("clientId"),
   useSample: $("useSample"), jobsSheetUrl: $("jobsSheetUrl"), linkedinSchool: $("linkedinSchool"),
   autofillInfo: $("autofillInfo"),
@@ -114,7 +115,7 @@ function mountFeatures(lastFeature) {
     tabButton.type = "button";
     tabButton.className = "tab";
     tabButton.setAttribute("role", "tab");
-    tabButton.textContent = feature.title;
+    tabButton.innerHTML = icon(feature.icon) + feature.title;
     tabButton.addEventListener("click", () => showFeature(feature.id));
     els.tabs.append(tabButton);
 
@@ -129,7 +130,13 @@ function mountFeatures(lastFeature) {
 
 // ---------- Start ----------
 
-els.settingsBtn.addEventListener("click", () => (els.settings.hidden = !els.settings.hidden));
+els.settingsBtn.innerHTML = icon("settings");
+els.closeSettings.innerHTML = icon("close");
+els.settingsBtn.addEventListener("click", () => {
+  els.settings.hidden = !els.settings.hidden;
+  setStatus("");
+});
+els.closeSettings.addEventListener("click", () => (els.settings.hidden = true));
 els.saveBtn.addEventListener("click", onSave);
 els.copyRedirect.addEventListener("click", async () => {
   await navigator.clipboard.writeText(els.redirect.value);

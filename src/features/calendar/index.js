@@ -11,7 +11,7 @@ import { extractEvent } from "./extract.js";
 import { listConflicts, insertEvent, listCalendars } from "./calendarApi.js";
 import { makeModel } from "../../shared/model.js";
 import { reportError, errorMessage } from "../../shared/errors.js";
-import { html } from "../../shared/ui.js";
+import { html, escapeHtml, icon, showStatus } from "../../shared/ui.js";
 
 const PENDING_KEY = "calendarPendingEvent";
 const LAST_CALENDAR_KEY = "calendarLastCalendarId";
@@ -25,16 +25,17 @@ function userTimeZone() {
 export default {
   id: "calendar",
   title: "Calendar",
+  icon: "calendar",
 
   mount(container, app) {
     container.classList.add("calendar");
     container.append(
-      html(`<div class="toolbar">
-        <button type="button" class="use-page-btn">Use this page</button>
-        <button type="button" class="add-event-btn primary">Add to calendar</button>
-        <span class="calendar-status"></span>
+      html(`<textarea class="event-text" rows="4" placeholder="Paste an email, or type something like &quot;dinner with Dan Friday at 7 at Joe's&quot;" aria-label="Event details"></textarea>`),
+      html(`<div class="calendar-actions">
+        <button type="button" class="use-page-btn">${icon("page")}Use this page</button>
+        <button type="button" class="add-event-btn primary">${icon("plus")}Add to calendar</button>
       </div>`),
-      html(`<textarea class="event-text" rows="4" placeholder="Paste an email, or type something like &quot;dinner with Dan Friday at 7 at Joe's&quot;"></textarea>`),
+      html(`<div class="calendar-status status-line" role="status"></div>`),
       html(`<div class="calendar-body"></div>`)
     );
     const els = {
@@ -46,21 +47,21 @@ export default {
     };
     let running = false;
 
-    function setStatus(text, isError = false) {
-      els.status.textContent = text;
-      els.status.classList.toggle("error", isError);
-    }
+    const setStatus = (text, isError) => showStatus(els.status, text, isError);
 
     async function renderConfirm(event, conflicts) {
       els.body.innerHTML = "";
-      const card = html(`<div class="event-card">
+      const card = html(`<div class="event-card card">
         <label>Title <input class="title" type="text"></label>
         <label class="checkbox"><input class="all-day" type="checkbox"> All day</label>
         <label>Start <input class="start" type="text"></label>
         <label>End <input class="end" type="text"></label>
+        <div class="group">
         <label>Calendar <select class="calendar-select"><option value="primary">Loading…</option></select></label>
         <label>Location <input class="location" type="text"></label>
         <label>Description <textarea class="description" rows="3"></textarea></label>
+        </div>
+        <div class="group">
         <label>Notifications
           <select class="reminder-mode">
             <option value="default">Default</option>
@@ -69,13 +70,14 @@ export default {
           </select>
         </label>
         <div class="reminder-list"></div>
-        <button type="button" class="add-reminder-btn secondary" hidden>+ Add notification</button>
+        <button type="button" class="add-reminder-btn secondary" hidden>${icon("plus")}Add notification</button>
         <label>Guests <span class="hint">(comma-separated emails, optional)</span>
           <input class="guests" type="text" placeholder="dan@example.com, ...">
         </label>
-        ${event.zoneNote ? `<p class="zone-note">${event.zoneNote}</p>` : ""}
+        </div>
+        ${event.zoneNote ? `<p class="zone-note">${escapeHtml(event.zoneNote)}</p>` : ""}
         <p class="conflict-warning" ${conflicts.length ? "" : "hidden"}></p>
-        <div class="row">
+        <div class="form-actions">
           <button type="button" class="add-btn primary">${conflicts.length ? "Add anyway" : "Add"}</button>
           <button type="button" class="cancel-btn secondary">Cancel</button>
         </div>
@@ -109,7 +111,7 @@ export default {
         reminders.forEach((r, i) => {
           const row = html(`<div class="reminder-row">
             <select class="method">
-              <option value="popup">Notification</option>
+              <option value="popup">Pop-up</option>
               <option value="email">Email</option>
             </select>
             <input class="amount" type="number" min="0" step="1">
@@ -120,7 +122,7 @@ export default {
               <option value="weeks">weeks</option>
             </select>
             <span class="hint">before</span>
-            <button type="button" class="remove-reminder secondary">✕</button>
+            <button type="button" class="remove-reminder ghost icon-only" title="Remove" aria-label="Remove notification">${icon("close")}</button>
           </div>`);
           row.querySelector(".method").value = r.method;
           row.querySelector(".amount").value = r.amount;
@@ -192,7 +194,7 @@ export default {
         const calendars = await listCalendars(app.settings);
         els2.calendarSelect.innerHTML = "";
         for (const c of calendars) {
-          const opt = html(`<option value="${c.id}">${c.primary ? "My calendar" : c.summary}</option>`);
+          const opt = html(`<option value="${escapeHtml(c.id)}">${escapeHtml(c.primary ? "My calendar" : c.summary)}</option>`);
           els2.calendarSelect.append(opt);
         }
         els2.calendarSelect.value = calendars.some((c) => c.id === calendarId) ? calendarId : calendars[0]?.id ?? "primary";
@@ -233,7 +235,7 @@ export default {
           await insertEvent(app.settings, edited, userTimeZone(), calendarId);
           await chrome.storage.local.set({ [LAST_CALENDAR_KEY]: calendarId });
           await chrome.storage.local.remove(PENDING_KEY);
-          els.body.innerHTML = `<p class="success">Added to your calendar. <a href="https://calendar.google.com/calendar/" target="_blank" rel="noopener">Open calendar</a></p>`;
+          els.body.innerHTML = `<p class="notice success">Added to your calendar. <a href="https://calendar.google.com/calendar/" target="_blank" rel="noopener">Open calendar</a></p>`;
         } catch (err) {
           reportError(err);
           setStatus(errorMessage(err), true);

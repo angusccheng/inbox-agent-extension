@@ -6,9 +6,10 @@ import { loadVerdicts, saveVerdicts, lastRun, loadDismissed, dismissReply } from
 import { updateBadge } from "./badge.js";
 import { makeModel, makeInbox } from "../../shared/model.js";
 import { reportError, errorMessage } from "../../shared/errors.js";
-import { html, escapeHtml } from "../../shared/ui.js";
+import { html, escapeHtml, icon, emptyState, needsKeyState, showStatus } from "../../shared/ui.js";
 
 const AUTO_REFRESH_MS = 2 * 60_000; // re-check when you open the tab, at most every 2 minutes
+const URGENCY_LABEL = { high: "Urgent", low: "No rush" }; // normal gets no label
 const MAX_PARALLEL = 3;             // emails checked at once (keeps within Gemini's free limits)
 
 /** "Priya Shah <priya@x.com>" → "Priya Shah" */
@@ -29,13 +30,14 @@ function shortDate(dateStr) {
 export default {
   id: "replies",
   title: "Replies",
+  icon: "reply",
 
   mount(container, app) {
     container.classList.add("replies");
     container.append(
       html(`<div class="toolbar">
-        <span class="replies-status"></span>
-        <button type="button" class="refresh-btn" title="Check again">↻ Refresh</button>
+        <span class="replies-status status-line" role="status"></span>
+        <button type="button" class="refresh-btn ghost" title="Check again">${icon("refresh")}Refresh</button>
       </div>`),
       html(`<div class="replies-body"></div>`)
     );
@@ -50,12 +52,13 @@ export default {
     let currentList = []; // the last full list from refresh(), re-filtered by dismissed on each render
 
     function item({ email, verdict, error }) {
-      const li = html(`<li class="reply-item ${verdict?.urgency ?? ""}">
-        <label class="reply-done" title="Mark as replied"><input type="checkbox" class="done-check"></label>
+      const li = html(`<li class="reply-item card">
+        <label class="reply-done" title="Mark as replied"><input type="checkbox" class="done-check" aria-label="Mark as replied"></label>
         <a class="reply-link" target="_blank" rel="noopener">
           <div class="reply-top"><span class="who"></span><span class="when"></span></div>
           <div class="subject"></div>
           <div class="reason"></div>
+          ${URGENCY_LABEL[verdict?.urgency] ? `<span class="pill ${verdict.urgency}">${URGENCY_LABEL[verdict.urgency]}</span>` : ""}
         </a>
       </li>`);
       li.querySelector(".who").textContent = senderName(email.from);
@@ -80,15 +83,15 @@ export default {
       const needs = list.filter((x) => (x.verdict?.needsReply || x.error) && !dismissed[x.email.id]);
 
       if (!list.length) {
-        els.body.append(html(`<div class="empty">🎉 You're all caught up. No unread emails sent directly to you.</div>`));
+        els.body.append(emptyState("check", "You're all caught up", "No unread emails sent directly to you."));
         return;
       }
       if (needs.length) {
         const ul = html(`<ul class="reply-list"></ul>`);
         needs.forEach((x) => ul.append(item(x)));
-        els.body.append(html(`<h2>Waiting on you · ${needs.length}</h2>`), ul);
+        els.body.append(html(`<h2 class="section-title">Waiting on you <span class="count">${needs.length}</span></h2>`), ul);
       } else {
-        els.body.append(html(`<div class="empty">🎉 Nothing needs a reply right now.</div>`));
+        els.body.append(emptyState("check", "Nothing needs a reply", "We checked your unread emails, and nobody is waiting on you."));
       }
       if (app.settings.useSample) els.body.append(html(`<p class="hint">Sample inbox: these are fake emails.</p>`));
     }
@@ -96,12 +99,12 @@ export default {
     async function refresh() {
       if (running) return;
       if (!app.settings.geminiKey) {
-        els.body.innerHTML = `<div class="empty">Open <strong>Settings</strong> (⚙) and add your Gemini API key to get started.</div>`;
+        els.body.replaceChildren(needsKeyState(app));
         return;
       }
       running = true;
       els.refresh.disabled = true;
-      els.status.textContent = "Looking for unread emails…";
+      showStatus(els.status, "Looking for unread emails…");
       try {
         const inbox = makeInbox(app.settings);
         let emails = [];
@@ -119,18 +122,18 @@ export default {
           if (update.fetch) {
             const verdicts = update.fetch.verdicts;
             const fresh = update.fetch.emails.filter((e) => !verdicts[e.id]).length;
-            els.status.textContent = fresh ? `Checking ${fresh} new email${fresh > 1 ? "s" : ""}…` : "Up to date";
+            showStatus(els.status, fresh ? `Checking ${fresh} new email${fresh > 1 ? "s" : ""}…` : "Up to date");
           }
-          if (update.check) els.status.textContent = `Checked ${++checked}…`;
+          if (update.check) showStatus(els.status, `Checked ${++checked}…`);
           if (update.collect) list = update.collect.list;
         }
         await render(list);
         await updateBadge(app.settings, { emails });
-        els.status.textContent = `Checked ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+        showStatus(els.status, `Checked ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`);
       } catch (err) {
         reportError(err);
-        els.status.textContent = "";
-        els.body.innerHTML = `<p class="error">${escapeHtml(errorMessage(err))}</p>`;
+        showStatus(els.status, "");
+        els.body.innerHTML = `<p class="notice error">${escapeHtml(errorMessage(err))}</p>`;
       } finally {
         running = false;
         els.refresh.disabled = false;
@@ -150,7 +153,7 @@ export default {
       onSettingsChanged() {
         shownOnce = false;
         els.body.innerHTML = "";
-        els.status.textContent = "";
+        showStatus(els.status, "");
         updateBadge(app.settings, { interactive: false }).catch(() => {});
         if (!container.hidden) this.onShow();
       },

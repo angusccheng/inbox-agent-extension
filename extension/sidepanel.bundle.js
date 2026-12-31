@@ -87130,28 +87130,77 @@ function html(markup) {
   t.innerHTML = markup.trim();
   return t.content.firstElementChild;
 }
+var ICONS = {
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5M12 16.2v.1"/>',
+  calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  chat: '<path d="M20.5 11.5a8 8 0 0 1-11.7 7.1L4 20l1.4-4.6A8 8 0 1 1 20.5 11.5z"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  chevron: '<path d="M6 9l6 6 6-6"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  history: '<path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5M4 4v4.5h4.5M12 8v4.3l3 1.7"/>',
+  jobs: '<rect x="3.5" y="7.5" width="17" height="12.5" rx="2.5"/><path d="M8.5 7.5V6A2 2 0 0 1 10.5 4h3A2 2 0 0 1 15.5 6v1.500M3.5 13h17"/>',
+  key: '<circle cx="8" cy="15.5" r="4"/><path d="M11 12.500L19.5 4M16 7.500l3 3"/>',
+  page: '<path d="M14 3.500H7.500a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8zM14 3.500V8h4.500M9 13h6M9 16.500h4"/>',
+  pencil: '<path d="M4 20l1-4.500L16 4.500a2.1 2.1 0 0 1 3 3L8.5 18.500zM14 6.500l3 3"/>',
+  people: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.800a3.5 3.5 0 0 1 0 6.400M18 14.200a6.5 6.5 0 0 1 3.5 5.8"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  refresh: '<path d="M20 12a8 8 0 1 1-2.6-5.900L20 8.500M20 4v4.500h-4.5"/>',
+  reply: '<path d="M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6v1"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+  send: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  settings: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.8"/><circle cx="8" cy="17" r="2.8"/>'
+};
+function icon(name) {
+  return `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+}
+function emptyState(iconName, title, text = "") {
+  return html(`<div class="empty-state">
+    <div class="badge">${icon(iconName)}</div>
+    <h2>${escapeHtml2(title)}</h2>
+    <p>${escapeHtml2(text)}</p>
+  </div>`);
+}
+function needsKeyState(app2) {
+  const el = emptyState("key", "Add your Gemini API key", "You need a key before the assistant can read your inbox.");
+  const button = html(`<button type="button" class="primary">Open Settings</button>`);
+  button.addEventListener("click", () => app2.openSettings());
+  el.append(button);
+  return el;
+}
+function showStatus(el, text, isError3 = false) {
+  el.textContent = text;
+  el.classList.toggle("error", isError3);
+  el.classList.toggle("busy", !isError3 && text.endsWith("\u2026"));
+}
 
 // src/features/ask/index.js
 var TIMEOUT_MS = 12e4;
+var SUGGESTIONS = [
+  { icon: "search", text: "When's my flight?" },
+  { icon: "alert", text: "What bills are due soon?" },
+  { icon: "calendar", text: "Add my dentist appointment to my calendar" }
+];
+var searchCount = (n3) => `${n3} search${n3 === 1 ? "" : "es"}`;
 var ask_default = {
   id: "ask",
   title: "Ask",
+  icon: "chat",
   mount(container, app2) {
     container.classList.add("ask");
     container.append(
       html(`<div class="toolbar">
-        <button type="button" class="history-btn" title="Past chats">\u{1F558} History</button>
+        <button type="button" class="history-btn ghost icon-only" title="Past chats" aria-label="Past chats">${icon("history")}</button>
         <span class="chat-title"></span>
-        <button type="button" class="new-btn" title="Start a new chat">+ New</button>
+        <button type="button" class="new-btn ghost icon-only" title="New chat" aria-label="New chat">${icon("plus")}</button>
       </div>`),
       html(`<div class="history" hidden>
         <ul class="history-list"></ul>
-        <div class="history-footer"><button type="button" class="clear-btn secondary">Clear all chats</button></div>
+        <div class="history-footer"><button type="button" class="clear-btn ghost">Clear all chats</button></div>
       </div>`),
       html(`<div class="chat"></div>`),
       html(`<form class="ask-form">
-        <textarea rows="2" placeholder="Ask about your inbox\u2026"></textarea>
-        <button type="submit" class="primary">Ask</button>
+        <textarea rows="1" placeholder="Ask about your inbox\u2026" aria-label="Ask about your inbox"></textarea>
+        <button type="submit" class="primary icon-only" title="Send" aria-label="Send">${icon("send")}</button>
       </form>`)
     );
     const $2 = (sel) => container.querySelector(sel);
@@ -87173,14 +87222,22 @@ var ask_default = {
     const getAgent = () => agent ??= makeAgent({ inbox: makeInbox(app2.settings), model: makeModel(app2.settings), checkpointer: app2.checkpointer, settings: app2.settings });
     function showWelcome() {
       els2.chat.innerHTML = "";
-      els2.chat.append(
-        html(
-          app2.settings.geminiKey ? `<div class="welcome">Ask about your inbox, or add events to your calendar. Try: <em>When's my flight?</em> \xB7 <em>What bills are due soon?</em> \xB7 <em>Add my dentist appointment to my calendar</em></div>` : `<div class="welcome">Open <strong>Settings</strong> (\u2699) and add your Gemini API key to get started.</div>`
-        )
-      );
+      if (!app2.settings.geminiKey) return els2.chat.append(needsKeyState(app2));
+      const welcome = emptyState("chat", "Ask about your inbox", "Find anything in your email, or add events to your calendar.");
+      const list = html(`<div class="suggestions"></div>`);
+      for (const s of SUGGESTIONS) {
+        const button = html(`<button type="button">${icon(s.icon)}<span>${escapeHtml2(s.text)}</span></button>`);
+        button.addEventListener("click", () => {
+          els2.question.value = s.text;
+          els2.form.requestSubmit();
+        });
+        list.append(button);
+      }
+      welcome.append(list);
+      els2.chat.append(welcome);
     }
     function addBubble(role) {
-      els2.chat.querySelector(".welcome")?.remove();
+      els2.chat.querySelector(".empty-state")?.remove();
       const div = html(`<div class="msg ${role}"></div>`);
       els2.chat.append(div);
       return div;
@@ -87188,7 +87245,7 @@ var ask_default = {
     function stepsList(steps, open2 = false) {
       const d = html(`<details class="steps"${open2 ? " open" : ""}><summary></summary><ul></ul></details>`);
       for (const s of steps) d.querySelector("ul").append(Object.assign(document.createElement("li"), { textContent: s }));
-      d.querySelector("summary").textContent = `${steps.length} searches`;
+      d.querySelector("summary").textContent = searchCount(steps.length);
       return d;
     }
     function renderTurns(turns) {
@@ -87217,7 +87274,7 @@ var ask_default = {
         renderTurns(await loadTurns(getAgent(), id));
       } catch (err) {
         reportError(err);
-        els2.chat.innerHTML = `<p class="error">Couldn't load this chat: ${escapeHtml2(errorMessage(err))}</p>`;
+        els2.chat.innerHTML = `<p class="notice error">Couldn't load this chat: ${escapeHtml2(errorMessage(err))}</p>`;
       }
       await setTitle();
     }
@@ -87236,7 +87293,7 @@ var ask_default = {
       for (const c of chats) {
         const li = html(`<li class="history-item${c.id === chatId ? " current" : ""}">
           <button type="button" class="open"><span class="t"></span><span class="d"></span></button>
-          <button type="button" class="delete" title="Delete this chat">\u2715</button>
+          <button type="button" class="delete ghost icon-only" title="Delete this chat" aria-label="Delete this chat">${icon("close")}</button>
         </li>`);
         li.querySelector(".t").textContent = c.title;
         li.querySelector(".d").textContent = friendlyDate(c.updatedAt);
@@ -87282,7 +87339,7 @@ var ask_default = {
       if (isNew) chatId = crypto.randomUUID();
       addBubble("user").textContent = question;
       const reply = addBubble("assistant");
-      const steps = html(`<details class="steps"><summary>Searching\u2026</summary><ul></ul></details>`);
+      const steps = html(`<details class="steps running"><summary>Thinking\u2026</summary><ul></ul></details>`);
       const answer = html(`<div class="answer"></div>`);
       reply.append(steps, answer);
       scrollDown();
@@ -87295,7 +87352,7 @@ var ask_default = {
           onToolCall: (desc) => {
             count += 1;
             steps.querySelector("ul").append(Object.assign(document.createElement("li"), { textContent: desc }));
-            steps.querySelector("summary").textContent = `Searching\u2026 (${count} steps)`;
+            steps.querySelector("summary").textContent = `Searching\u2026 (${count} step${count === 1 ? "" : "s"})`;
             scrollDown();
           }
         });
@@ -87304,7 +87361,8 @@ var ask_default = {
         reportError(err);
         answer.innerHTML = `<p class="error">${escapeHtml2(errorMessage(err))}</p>`;
       } finally {
-        steps.querySelector("summary").textContent = count ? `${count} searches` : "No searches";
+        steps.querySelector("summary").textContent = searchCount(count);
+        steps.classList.remove("running");
         if (!count) steps.remove();
         const started = (await getAgent().getState({ configurable: { thread_id: chatId } }))?.values?.messages?.length;
         if (started) {
@@ -87518,6 +87576,7 @@ async function updateBadge(settings, { emails, interactive = true } = {}) {
 
 // src/features/replies/index.js
 var AUTO_REFRESH_MS = 2 * 6e4;
+var URGENCY_LABEL = { high: "Urgent", low: "No rush" };
 var MAX_PARALLEL = 3;
 function senderName(from) {
   const m = /^\s*"?([^"<]+?)"?\s*</.exec(from);
@@ -87534,12 +87593,13 @@ function shortDate(dateStr) {
 var replies_default = {
   id: "replies",
   title: "Replies",
+  icon: "reply",
   mount(container, app2) {
     container.classList.add("replies");
     container.append(
       html(`<div class="toolbar">
-        <span class="replies-status"></span>
-        <button type="button" class="refresh-btn" title="Check again">\u21BB Refresh</button>
+        <span class="replies-status status-line" role="status"></span>
+        <button type="button" class="refresh-btn ghost" title="Check again">${icon("refresh")}Refresh</button>
       </div>`),
       html(`<div class="replies-body"></div>`)
     );
@@ -87552,12 +87612,13 @@ var replies_default = {
     let shownOnce = false;
     let currentList = [];
     function item({ email: email3, verdict, error: error62 }) {
-      const li = html(`<li class="reply-item ${verdict?.urgency ?? ""}">
-        <label class="reply-done" title="Mark as replied"><input type="checkbox" class="done-check"></label>
+      const li = html(`<li class="reply-item card">
+        <label class="reply-done" title="Mark as replied"><input type="checkbox" class="done-check" aria-label="Mark as replied"></label>
         <a class="reply-link" target="_blank" rel="noopener">
           <div class="reply-top"><span class="who"></span><span class="when"></span></div>
           <div class="subject"></div>
           <div class="reason"></div>
+          ${URGENCY_LABEL[verdict?.urgency] ? `<span class="pill ${verdict.urgency}">${URGENCY_LABEL[verdict.urgency]}</span>` : ""}
         </a>
       </li>`);
       li.querySelector(".who").textContent = senderName(email3.from);
@@ -87581,27 +87642,27 @@ var replies_default = {
       els2.body.innerHTML = "";
       const needs = list.filter((x) => (x.verdict?.needsReply || x.error) && !dismissed[x.email.id]);
       if (!list.length) {
-        els2.body.append(html(`<div class="empty">\u{1F389} You're all caught up. No unread emails sent directly to you.</div>`));
+        els2.body.append(emptyState("check", "You're all caught up", "No unread emails sent directly to you."));
         return;
       }
       if (needs.length) {
         const ul = html(`<ul class="reply-list"></ul>`);
         needs.forEach((x) => ul.append(item(x)));
-        els2.body.append(html(`<h2>Waiting on you \xB7 ${needs.length}</h2>`), ul);
+        els2.body.append(html(`<h2 class="section-title">Waiting on you <span class="count">${needs.length}</span></h2>`), ul);
       } else {
-        els2.body.append(html(`<div class="empty">\u{1F389} Nothing needs a reply right now.</div>`));
+        els2.body.append(emptyState("check", "Nothing needs a reply", "We checked your unread emails, and nobody is waiting on you."));
       }
       if (app2.settings.useSample) els2.body.append(html(`<p class="hint">Sample inbox: these are fake emails.</p>`));
     }
     async function refresh() {
       if (running) return;
       if (!app2.settings.geminiKey) {
-        els2.body.innerHTML = `<div class="empty">Open <strong>Settings</strong> (\u2699) and add your Gemini API key to get started.</div>`;
+        els2.body.replaceChildren(needsKeyState(app2));
         return;
       }
       running = true;
       els2.refresh.disabled = true;
-      els2.status.textContent = "Looking for unread emails\u2026";
+      showStatus(els2.status, "Looking for unread emails\u2026");
       try {
         const inbox = makeInbox(app2.settings);
         let emails = [];
@@ -87618,18 +87679,18 @@ var replies_default = {
           if (update.fetch) {
             const verdicts = update.fetch.verdicts;
             const fresh = update.fetch.emails.filter((e) => !verdicts[e.id]).length;
-            els2.status.textContent = fresh ? `Checking ${fresh} new email${fresh > 1 ? "s" : ""}\u2026` : "Up to date";
+            showStatus(els2.status, fresh ? `Checking ${fresh} new email${fresh > 1 ? "s" : ""}\u2026` : "Up to date");
           }
-          if (update.check) els2.status.textContent = `Checked ${++checked}\u2026`;
+          if (update.check) showStatus(els2.status, `Checked ${++checked}\u2026`);
           if (update.collect) list = update.collect.list;
         }
         await render3(list);
         await updateBadge(app2.settings, { emails });
-        els2.status.textContent = `Checked ${(/* @__PURE__ */ new Date()).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+        showStatus(els2.status, `Checked ${(/* @__PURE__ */ new Date()).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`);
       } catch (err) {
         reportError(err);
-        els2.status.textContent = "";
-        els2.body.innerHTML = `<p class="error">${escapeHtml2(errorMessage(err))}</p>`;
+        showStatus(els2.status, "");
+        els2.body.innerHTML = `<p class="notice error">${escapeHtml2(errorMessage(err))}</p>`;
       } finally {
         running = false;
         els2.refresh.disabled = false;
@@ -87646,7 +87707,7 @@ var replies_default = {
       onSettingsChanged() {
         shownOnce = false;
         els2.body.innerHTML = "";
-        els2.status.textContent = "";
+        showStatus(els2.status, "");
         updateBadge(app2.settings, { interactive: false }).catch(() => {
         });
         if (!container.hidden) this.onShow();
@@ -88240,17 +88301,18 @@ var MAX_PAGE_CHARS = 6e3;
 var jobs_default = {
   id: "jobs",
   title: "Jobs",
+  icon: "jobs",
   mount(container, app2) {
     container.classList.add("jobs");
     container.append(
-      html(`<div class="toolbar">
-        <button type="button" class="add-job-btn primary">Add this job</button>
-        <button type="button" class="check-btn">Check tracker</button>
-        <button type="button" class="alumni-btn">Find alumni</button>
-        <button type="button" class="sync-btn">Sync from inbox</button>
-        <button type="button" class="fill-btn">Fill this page</button>
-        <span class="jobs-status"></span>
+      html(`<div class="jobs-actions">
+        <button type="button" class="add-job-btn primary">${icon("plus")}Add this job</button>
+        <button type="button" class="check-btn">${icon("search")}Check tracker</button>
+        <button type="button" class="alumni-btn">${icon("people")}Find alumni</button>
+        <button type="button" class="sync-btn">${icon("refresh")}Sync from inbox</button>
+        <button type="button" class="fill-btn">${icon("pencil")}Fill this page</button>
       </div>`),
+      html(`<div class="jobs-status status-line" role="status"></div>`),
       html(`<div class="jobs-body"></div>`),
       html(`<div class="jobs-review"></div>`)
     );
@@ -88265,10 +88327,7 @@ var jobs_default = {
       review: container.querySelector(".jobs-review")
     };
     let running = false;
-    function setStatus2(text, isError3 = false) {
-      els2.status.textContent = text;
-      els2.status.classList.toggle("error", isError3);
-    }
+    const setStatus2 = (text, isError3) => showStatus(els2.status, text, isError3);
     function setRunning(value) {
       running = value;
       els2.addJob.disabled = value;
@@ -88283,14 +88342,20 @@ var jobs_default = {
       els2.review.innerHTML = "";
       if (!review.length) return;
       const details = html(`<details class="review-details"${wasOpen ? " open" : ""}>
-        <summary>Needs review \xB7 ${review.length}</summary>
+        <summary>Needs review <span class="count">${review.length}</span>${icon("chevron")}</summary>
       </details>`);
       const ul = html(`<ul class="review-list"></ul>`);
       for (const item of review) {
         const li = html(`<li class="review-item">
-          <div class="review-top"><span class="who">${escapeHtml2(item.company || item.from)}</span><span class="reason">${escapeHtml2(item.reason)}</span></div>
-          <div class="subject">${escapeHtml2(item.subject)}</div>
-          <button type="button" class="dismiss-btn secondary">Dismiss</button>
+          <div class="review-text">
+            <div class="review-top">
+              <span class="who">${escapeHtml2(item.company || item.from)}</span>
+              ${LABEL[item.category] ? `<span class="job-stage ${item.category}">${LABEL[item.category]}</span>` : ""}
+            </div>
+            <div class="subject">${escapeHtml2(item.subject)}</div>
+            <div class="reason">${escapeHtml2(item.reason)}</div>
+          </div>
+          <button type="button" class="dismiss-btn ghost icon-only" title="Dismiss" aria-label="Dismiss">${icon("close")}</button>
         </li>`);
         li.querySelector(".dismiss-btn").addEventListener("click", async () => {
           await dismissReview(item.messageId);
@@ -88336,19 +88401,19 @@ var jobs_default = {
         </li>`;
       });
       return html(`<div class="tracker-history">
-        <h2>In your tracker \xB7 ${rows.length}</h2>
+        <h2 class="section-title">In your tracker <span class="count">${rows.length}</span></h2>
         <ul>${items.join("")}</ul>
       </div>`);
     }
     function renderPreview(loaded, { company, role }) {
       collapseReview();
       els2.body.innerHTML = "";
-      const card = html(`<div class="job-card">
+      const card = html(`<div class="job-card card">
         <label>Company <input class="company" type="text"></label>
         <label>Role <input class="role" type="text"></label>
         <div class="job-date"></div>
         <p class="dup-warning" hidden>You already have a row that looks like this job.</p>
-        <div class="row">
+        <div class="form-actions">
           <button type="button" class="add-btn primary">Add to sheet</button>
           <button type="button" class="cancel-btn secondary">Cancel</button>
         </div>
@@ -88391,7 +88456,7 @@ var jobs_default = {
           const rowIndex = await appendRow(tracker, app2.settings, row);
           await highlightStatus(tracker, app2.settings, rowIndex);
           card.replaceWith(
-            html(`<p class="success">Added to your tracker. <a href="${sheetLink(tracker.spreadsheetId)}" target="_blank" rel="noopener">Open sheet</a></p>`)
+            html(`<p class="notice success">Added to your tracker. <a href="${sheetLink(tracker.spreadsheetId)}" target="_blank" rel="noopener">Open sheet</a></p>`)
           );
         } catch (err) {
           reportError(err);
@@ -88480,9 +88545,9 @@ var jobs_default = {
           reportError(result.lastError);
           setStatus2(`${result.failedCount} email${result.failedCount === 1 ? "" : "s"} couldn't be read. Sync again later to retry them. (${errorMessage(result.lastError)})`, true);
         }
-        const parts = [`+${result.updatedCount} updated`];
+        const parts = [`${result.updatedCount} updated`];
         if (result.reviewCount) parts.push(`${result.reviewCount} to review`);
-        els2.body.innerHTML = `<p class="success">${parts.join(", ")}.${result.changes.length ? "<br>" + result.changes.map((c) => `${escapeHtml2(c.company)}: ${escapeHtml2(c.from)} \u2192 ${escapeHtml2(c.to)}`).join("<br>") : ""}</p>`;
+        els2.body.innerHTML = `<p class="notice success">${parts.join(", ")}.${result.changes.length ? "<br>" + result.changes.map((c) => `${escapeHtml2(c.company)}: ${escapeHtml2(c.from)} \u2192 ${escapeHtml2(c.to)}`).join("<br>") : ""}</p>`;
         await renderReview();
         const details = els2.review.querySelector("details");
         if (details) details.open = true;
@@ -88533,15 +88598,16 @@ function userTimeZone2() {
 var calendar_default = {
   id: "calendar",
   title: "Calendar",
+  icon: "calendar",
   mount(container, app2) {
     container.classList.add("calendar");
     container.append(
-      html(`<div class="toolbar">
-        <button type="button" class="use-page-btn">Use this page</button>
-        <button type="button" class="add-event-btn primary">Add to calendar</button>
-        <span class="calendar-status"></span>
+      html(`<textarea class="event-text" rows="4" placeholder="Paste an email, or type something like &quot;dinner with Dan Friday at 7 at Joe's&quot;" aria-label="Event details"></textarea>`),
+      html(`<div class="calendar-actions">
+        <button type="button" class="use-page-btn">${icon("page")}Use this page</button>
+        <button type="button" class="add-event-btn primary">${icon("plus")}Add to calendar</button>
       </div>`),
-      html(`<textarea class="event-text" rows="4" placeholder="Paste an email, or type something like &quot;dinner with Dan Friday at 7 at Joe's&quot;"></textarea>`),
+      html(`<div class="calendar-status status-line" role="status"></div>`),
       html(`<div class="calendar-body"></div>`)
     );
     const els2 = {
@@ -88552,20 +88618,20 @@ var calendar_default = {
       body: container.querySelector(".calendar-body")
     };
     let running = false;
-    function setStatus2(text, isError3 = false) {
-      els2.status.textContent = text;
-      els2.status.classList.toggle("error", isError3);
-    }
+    const setStatus2 = (text, isError3) => showStatus(els2.status, text, isError3);
     async function renderConfirm(event, conflicts) {
       els2.body.innerHTML = "";
-      const card = html(`<div class="event-card">
+      const card = html(`<div class="event-card card">
         <label>Title <input class="title" type="text"></label>
         <label class="checkbox"><input class="all-day" type="checkbox"> All day</label>
         <label>Start <input class="start" type="text"></label>
         <label>End <input class="end" type="text"></label>
+        <div class="group">
         <label>Calendar <select class="calendar-select"><option value="primary">Loading\u2026</option></select></label>
         <label>Location <input class="location" type="text"></label>
         <label>Description <textarea class="description" rows="3"></textarea></label>
+        </div>
+        <div class="group">
         <label>Notifications
           <select class="reminder-mode">
             <option value="default">Default</option>
@@ -88574,13 +88640,14 @@ var calendar_default = {
           </select>
         </label>
         <div class="reminder-list"></div>
-        <button type="button" class="add-reminder-btn secondary" hidden>+ Add notification</button>
+        <button type="button" class="add-reminder-btn secondary" hidden>${icon("plus")}Add notification</button>
         <label>Guests <span class="hint">(comma-separated emails, optional)</span>
           <input class="guests" type="text" placeholder="dan@example.com, ...">
         </label>
-        ${event.zoneNote ? `<p class="zone-note">${event.zoneNote}</p>` : ""}
+        </div>
+        ${event.zoneNote ? `<p class="zone-note">${escapeHtml2(event.zoneNote)}</p>` : ""}
         <p class="conflict-warning" ${conflicts.length ? "" : "hidden"}></p>
-        <div class="row">
+        <div class="form-actions">
           <button type="button" class="add-btn primary">${conflicts.length ? "Add anyway" : "Add"}</button>
           <button type="button" class="cancel-btn secondary">Cancel</button>
         </div>
@@ -88608,7 +88675,7 @@ var calendar_default = {
         reminders.forEach((r, i) => {
           const row = html(`<div class="reminder-row">
             <select class="method">
-              <option value="popup">Notification</option>
+              <option value="popup">Pop-up</option>
               <option value="email">Email</option>
             </select>
             <input class="amount" type="number" min="0" step="1">
@@ -88619,7 +88686,7 @@ var calendar_default = {
               <option value="weeks">weeks</option>
             </select>
             <span class="hint">before</span>
-            <button type="button" class="remove-reminder secondary">\u2715</button>
+            <button type="button" class="remove-reminder ghost icon-only" title="Remove" aria-label="Remove notification">${icon("close")}</button>
           </div>`);
           row.querySelector(".method").value = r.method;
           row.querySelector(".amount").value = r.amount;
@@ -88680,7 +88747,7 @@ var calendar_default = {
         const calendars = await listCalendars(app2.settings);
         els22.calendarSelect.innerHTML = "";
         for (const c of calendars) {
-          const opt = html(`<option value="${c.id}">${c.primary ? "My calendar" : c.summary}</option>`);
+          const opt = html(`<option value="${escapeHtml2(c.id)}">${escapeHtml2(c.primary ? "My calendar" : c.summary)}</option>`);
           els22.calendarSelect.append(opt);
         }
         els22.calendarSelect.value = calendars.some((c) => c.id === calendarId) ? calendarId : calendars[0]?.id ?? "primary";
@@ -88720,7 +88787,7 @@ var calendar_default = {
           await insertEvent(app2.settings, edited, userTimeZone2(), calendarId);
           await chrome.storage.local.set({ [LAST_CALENDAR_KEY]: calendarId });
           await chrome.storage.local.remove(PENDING_KEY);
-          els2.body.innerHTML = `<p class="success">Added to your calendar. <a href="https://calendar.google.com/calendar/" target="_blank" rel="noopener">Open calendar</a></p>`;
+          els2.body.innerHTML = `<p class="notice success">Added to your calendar. <a href="https://calendar.google.com/calendar/" target="_blank" rel="noopener">Open calendar</a></p>`;
         } catch (err) {
           reportError(err);
           setStatus2(errorMessage(err), true);
@@ -88906,6 +88973,7 @@ var $ = (id) => document.getElementById(id);
 var els = {
   settings: $("settings"),
   settingsBtn: $("settingsBtn"),
+  closeSettings: $("closeSettings"),
   mode: $("mode"),
   geminiKey: $("geminiKey"),
   modelName: $("modelName"),
@@ -88998,7 +89066,7 @@ function mountFeatures(lastFeature2) {
     tabButton.type = "button";
     tabButton.className = "tab";
     tabButton.setAttribute("role", "tab");
-    tabButton.textContent = feature.title;
+    tabButton.innerHTML = icon(feature.icon) + feature.title;
     tabButton.addEventListener("click", () => showFeature(feature.id));
     els.tabs.append(tabButton);
     const entry = { feature, panel, tabButton, hooks: null };
@@ -89009,7 +89077,13 @@ function mountFeatures(lastFeature2) {
   const first = FEATURES.find((f3) => f3.id === lastFeature2) ?? FEATURES[0];
   showFeature(first.id);
 }
-els.settingsBtn.addEventListener("click", () => els.settings.hidden = !els.settings.hidden);
+els.settingsBtn.innerHTML = icon("settings");
+els.closeSettings.innerHTML = icon("close");
+els.settingsBtn.addEventListener("click", () => {
+  els.settings.hidden = !els.settings.hidden;
+  setStatus("");
+});
+els.closeSettings.addEventListener("click", () => els.settings.hidden = true);
 els.saveBtn.addEventListener("click", onSave);
 els.copyRedirect.addEventListener("click", async () => {
   await navigator.clipboard.writeText(els.redirect.value);

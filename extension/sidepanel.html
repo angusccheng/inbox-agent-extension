@@ -8,53 +8,73 @@
 </head>
 <body>
   <header>
-    <div>
-      <h1>📬 Inbox Assistant</h1>
+    <img class="logo" src="icon128.png" alt="">
+    <div class="brand">
+      <h1>Inbox Assistant</h1>
       <div id="mode" class="mode"></div>
     </div>
-    <button id="settingsBtn" type="button" title="Settings">⚙</button>
+    <button id="settingsBtn" type="button" class="ghost icon-only" title="Settings" aria-label="Settings" aria-controls="settings"></button>
   </header>
 
-  <section id="settings" hidden>
-    <label>Gemini API key
-      <input id="geminiKey" type="password" placeholder="AIza..." autocomplete="off">
-    </label>
-    <label class="checkbox">
-      <input id="useSample" type="checkbox"> Use sample inbox (fake emails, no sign-in)
-    </label>
-    <label>Job tracker sheet <span class="hint">(for the Jobs tab)</span>
-      <input id="jobsSheetUrl" type="text" placeholder="https://docs.google.com/spreadsheets/d/...">
-    </label>
-    <label>LinkedIn school page <span class="hint">(for finding alumni)</span>
-      <input id="linkedinSchool" type="text" placeholder="https://www.linkedin.com/school/your-school/">
-    </label>
-    <label>Autofill info <span class="hint">(for "Fill this page" in Jobs — paste your resume, common answers, etc.)</span>
-      <textarea id="autofillInfo" rows="4" placeholder="Name, email, phone, address, work authorization, resume bullets, standard application answers..."></textarea>
-    </label>
-    <div class="row">
-      <button id="saveBtn" type="button" class="primary">Save</button>
-      <span id="status"></span>
+  <section id="settings" aria-label="Settings" hidden>
+    <div class="settings-head">
+      <h2>Settings</h2>
+      <button id="closeSettings" type="button" class="ghost icon-only" title="Close settings" aria-label="Close settings"></button>
     </div>
 
-    <details class="advanced">
+    <div class="card">
+      <h2>Inbox and AI</h2>
+      <label>Gemini API key
+        <input id="geminiKey" type="password" placeholder="AIza..." autocomplete="off">
+      </label>
+      <label class="checkbox">
+        <input id="useSample" type="checkbox"> Use sample inbox (fake emails, no sign-in)
+      </label>
+    </div>
+
+    <div class="card">
+      <h2>Jobs</h2>
+      <label>Job tracker sheet
+        <input id="jobsSheetUrl" type="text" placeholder="https://docs.google.com/spreadsheets/d/...">
+      </label>
+      <label>LinkedIn school page
+        <input id="linkedinSchool" type="text" placeholder="https://www.linkedin.com/school/your-school/">
+        <span class="hint">Used to find alumni at a company.</span>
+      </label>
+      <label>Autofill info
+        <textarea id="autofillInfo" rows="4" placeholder="Name, email, phone, address, work authorization, resume bullets, standard application answers..."></textarea>
+        <span class="hint">Used by "Fill this page". Paste your resume and common answers.</span>
+      </label>
+    </div>
+
+    <details class="advanced card">
       <summary>Advanced</summary>
-      <label>Model
-        <input id="modelName" type="text" placeholder="gemini-3.5-flash-lite">
-      </label>
-      <label>Google client ID <span class="hint">(optional, already built in)</span>
-        <input id="clientId" type="text" autocomplete="off">
-      </label>
-      <label>Redirect URL <span class="hint">(registered in Google Cloud)</span>
+      <div class="advanced-body">
+        <label>Model
+          <input id="modelName" type="text" placeholder="gemini-3.5-flash-lite">
+        </label>
+        <label>Google client ID
+          <input id="clientId" type="text" autocomplete="off">
+          <span class="hint">Optional, already built in.</span>
+        </label>
+        <label>Redirect URL
+          <div class="row">
+            <input id="redirectUrl" type="text" readonly>
+            <button id="copyRedirect" type="button">Copy</button>
+          </div>
+          <span class="hint">Registered in Google Cloud.</span>
+        </label>
         <div class="row">
-          <input id="redirectUrl" type="text" readonly>
-          <button id="copyRedirect" type="button">Copy</button>
+          <button id="signInBtn" type="button">Sign in again</button>
+          <button id="signOutBtn" type="button" class="secondary">Sign out</button>
         </div>
-      </label>
-      <div class="row">
-        <button id="signInBtn" type="button">Sign in again</button>
-        <button id="signOutBtn" type="button" class="secondary">Sign out</button>
       </div>
     </details>
+
+    <div class="settings-foot">
+      <button id="saveBtn" type="button" class="primary">Save</button>
+      <span id="status" role="status"></span>
+    </div>
   </section>
 
   <nav id="tabs" role="tablist" hidden></nav>
