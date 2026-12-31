@@ -29,13 +29,13 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #181315;
-    --surface: #231b1e;
-    --sunken: #100c0d;
-    --text: #f5ecef;
-    --muted: #b8a4ab;
-    --border: #3a2c31;
-    --border-strong: #5a464d;
+    --bg: #14151b;
+    --surface: #1d1f28;
+    --sunken: #0e0f14;
+    --text: #ecedf3;
+    --muted: #a2a6b8;
+    --border: #2e313d;
+    --border-strong: #474b5c;
     --accent: #f590af;
     --accent-fill: #f27ca0;
     --accent-hover: #f7a3bc;
