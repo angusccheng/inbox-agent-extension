@@ -118,6 +118,17 @@
     return results;
   }
 
+  // src/shared/gmail.js
+  var GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me";
+  function decodeEntities(s) {
+    return s.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  }
+  function headersOf(msg) {
+    const out = {};
+    for (const h of msg.payload?.headers ?? []) out[h.name.toLowerCase()] = h.value;
+    return out;
+  }
+
   // src/shared/sample-inbox.js
   var ME = "you@example.com";
   function daysAgo(n) {
@@ -384,26 +395,17 @@
   };
 
   // src/features/replies/source.js
-  var API = "https://gmail.googleapis.com/gmail/v1/users/me";
   var DIRECT_UNREAD_QUERY = "is:unread in:inbox to:me newer_than:30d -category:promotions -category:social -category:updates -category:forums";
   var MAX_EMAILS = 25;
   var AUTOMATED_SENDER = /(no-?reply|do-?not-?reply|notifications?@|notify@|mailer-daemon|newsletter|alerts?@|updates?@|marketing@|news@|digest@|careers?@|recruiting@|talent@|jobs?@|applications?@|ta@|hr@|@[a-z0-9.-]*(myworkday|greenhouse|lever\.co|smartrecruiters|icims|taleo|successfactors|jobvite|workable|ashbyhq|bamboohr)\.)/i;
-  function headersOf(msg) {
-    const out = {};
-    for (const h of msg.payload?.headers ?? []) out[h.name.toLowerCase()] = h.value;
-    return out;
-  }
   function looksAutomated(h) {
     return Boolean(
       h["list-unsubscribe"] || h["list-id"] || /bulk|list|junk/i.test(h["precedence"] ?? "") || h["auto-submitted"] && h["auto-submitted"] !== "no" || AUTOMATED_SENDER.test(h["from"] ?? "")
     );
   }
-  function decodeEntities(s) {
-    return s.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-  }
   async function findDirectUnread(settings, { interactive = true } = {}) {
     if (settings.useSample) return new SampleBackend().directUnread();
-    const get = (path) => googleFetch(settings.clientId, API + path, {}, { interactive });
+    const get = (path) => googleFetch(settings.clientId, GMAIL_API + path, {}, { interactive });
     const me = (await get("/profile")).emailAddress.toLowerCase();
     const params = new URLSearchParams({ q: DIRECT_UNREAD_QUERY, maxResults: String(MAX_EMAILS) });
     const refs = (await get(`/messages?${params}`)).messages ?? [];

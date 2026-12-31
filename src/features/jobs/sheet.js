@@ -4,6 +4,7 @@
 
 import { googleFetch } from "../../shared/auth.js";
 import { UserError } from "../../shared/errors.js";
+import { companiesMatch, rolesMatch } from "./match.js";
 
 const API = "https://sheets.googleapis.com/v4/spreadsheets";
 
@@ -39,17 +40,39 @@ export async function loadTracker(settings) {
   return { spreadsheetId, sheetId, title, headers, rows };
 }
 
+/** Which columns hold the company, role, and date (-1 if the sheet doesn't have one). */
+function columnsOf(headers) {
+  return {
+    name: headers.findIndex((h) => /name|company/i.test(h)),
+    role: headers.findIndex((h) => /role|title|position/i.test(h)),
+    date: headers.findIndex((h) => /date/i.test(h)),
+  };
+}
+
 /**
- * Does a row with this exact company AND role already exist? Applying to the same company
- * for a different role (common — e.g. two Amazon rows) is not a duplicate.
+ * Every tracker row for this company: [{ company, role, date, statusKey, sameRole }].
+ * statusKeys is what loadStatusColors() returns: one status per row, in row order.
  */
-export function findDuplicate({ headers, rows }, company, role) {
-  const nameCol = headers.findIndex((h) => /name|company/i.test(h));
-  const roleCol = headers.findIndex((h) => /role|title|position/i.test(h));
-  if (nameCol < 0 || roleCol < 0) return null;
-  const norm = (s) => (s ?? "").trim().toLowerCase();
-  const match = rows.find((r) => norm(r[nameCol]) === norm(company) && norm(r[roleCol]) === norm(role));
-  return match ? {} : null;
+export function companyRows({ headers, rows }, statusKeys, company, role) {
+  const col = columnsOf(headers);
+  if (col.name < 0) return [];
+  return rows
+    .map((row, i) => ({
+      company: row[col.name] ?? "",
+      role: row[col.role] ?? "",
+      date: row[col.date] ?? "",
+      statusKey: statusKeys[i] ?? null,
+      sameRole: rolesMatch(row[col.role], role),
+    }))
+    .filter((r) => companiesMatch(r.company, company));
+}
+
+/**
+ * The first row that looks like this same job, even if it's worded differently, or null. Applying
+ * to the same company for a different role (common — e.g. two Amazon rows) is not a duplicate.
+ */
+export function findDuplicate(tracker, company, role) {
+  return companyRows(tracker, [], company, role).find((r) => r.sameRole) ?? null;
 }
 
 /** Build one row matching the sheet's own column order. Unrecognized columns (Status, Alumni...) are left blank. */

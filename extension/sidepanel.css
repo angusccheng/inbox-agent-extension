@@ -233,15 +233,43 @@ input[type="text"], input[type="password"], input[type="date"], input[type="date
 
 /* ---------- Jobs tab ---------- */
 
+.jobs .toolbar { flex-wrap: wrap; }
 .jobs-status { flex: 1; font-size: 12px; color: var(--muted); }
 .jobs-body { flex: 1; overflow-y: auto; padding: 10px 12px; }
 .job-card { display: flex; flex-direction: column; gap: 10px; }
 .job-date { font-size: 12px; color: var(--muted); }
 .dup-warning { font-size: 12px; color: var(--error); margin: 0; }
 .jobs-body .success { font-size: 13px; }
-.jobs-review { padding: 0 12px 10px; }
-.jobs-review h2 { font-size: 12px; color: var(--muted); font-weight: 600; margin: 4px 0 8px; text-transform: uppercase; letter-spacing: 0.03em; }
-.review-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.tracker-history h2 { font-size: 12px; color: var(--muted); font-weight: 600; margin: 4px 0 8px; text-transform: uppercase; letter-spacing: 0.03em; }
+.tracker-history ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.history-row { padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+.history-row.same-role { border-color: var(--accent); }
+.history-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; font-size: 13px; }
+.history-top .who { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.history-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+/* Same colors as the tracker sheet's Status cells. */
+.job-stage { flex-shrink: 0; font-size: 11px; padding: 1px 7px; border-radius: 999px; color: #1d1f23; }
+.job-stage.pending { background: #ffe599; }
+.job-stage.interview_invite { background: #99ffff; }
+.job-stage.waiting_results { background: #9900ff; color: #fff; }
+.job-stage.offer { background: #b6d7a8; }
+.job-stage.rejection { background: #ea9999; }
+.jobs-review { flex: 0 0 auto; padding: 0 12px 10px; max-height: 45%; display: flex; flex-direction: column; min-height: 0; }
+.review-details { display: flex; flex-direction: column; min-height: 0; }
+.review-details > summary {
+  cursor: pointer;
+  list-style: none;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+  margin: 4px 0 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.review-details > summary::-webkit-details-marker { display: none; }
+.review-details > summary::before { content: "\25B8 "; display: inline-block; }
+.review-details[open] > summary::before { content: "\25BE "; }
+.review-list { list-style: none; margin: 0; padding: 0 2px 0 0; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; }
 .review-item {
   padding: 8px 10px;
   border: 1px solid var(--border);
@@ -253,17 +281,6 @@ input[type="text"], input[type="password"], input[type="date"], input[type="date
 .review-top .reason { color: var(--muted); text-align: right; }
 .review-item .subject { font-size: 13px; margin: 2px 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .review-item .dismiss-btn { font-size: 12px; padding: 4px 8px; }
-.alumni-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.alumni-list a {
-  display: block;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--panel);
-  color: inherit;
-  text-decoration: none;
-}
-.alumni-list a:hover { border-color: var(--accent); }
 .jobs-body .empty { color: var(--muted); font-size: 13px; padding: 16px 2px; }
 
 /* ---------- Calendar tab ---------- */

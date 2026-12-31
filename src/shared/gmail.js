@@ -2,7 +2,7 @@
 
 import { googleFetch } from "./auth.js";
 
-const API = "https://gmail.googleapis.com/gmail/v1/users/me";
+export const GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me";
 
 function decodeBase64Url(data) {
   const b64 = data.replace(/-/g, "+").replace(/_/g, "/");
@@ -13,6 +13,8 @@ function decodeBase64Url(data) {
 function htmlToText(html) {
   const doc = new DOMParser().parseFromString(html, "text/html");
   doc.querySelectorAll("script, style").forEach((el) => el.remove());
+  // This document is never displayed, so line breaks have to be added or words run together.
+  doc.querySelectorAll("br, p, div, tr, td, th, li, h1, h2, h3, h4, h5, h6").forEach((el) => el.after("\n"));
   return (doc.body?.innerText || doc.body?.textContent || "").replace(/\n\s*\n+/g, "\n\n").trim();
 }
 
@@ -20,14 +22,22 @@ function decodeHtmlEntities(s) {
   return new DOMParser().parseFromString(s, "text/html").documentElement.textContent ?? s;
 }
 
-function headersOf(msg) {
+/** Decodes the entities in Gmail's preview text without the DOM, so the background job can use it too. */
+export function decodeEntities(s) {
+  return s
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+}
+
+/** The email's headers, with lowercase names. */
+export function headersOf(msg) {
   const out = {};
   for (const h of msg.payload?.headers ?? []) out[h.name.toLowerCase()] = h.value;
   return out;
 }
 
 /** Walk the email's parts: prefer plain text, fall back to HTML, and collect attachment names. */
-function extractBody(payload) {
+export function extractBody(payload) {
   const plain = [], rich = [], attachments = [];
   (function walk(part) {
     const data = part.body?.data;
@@ -36,7 +46,7 @@ function extractBody(payload) {
     else if (part.mimeType === "text/html" && data) rich.push(decodeBase64Url(data));
     (part.parts ?? []).forEach(walk);
   })(payload ?? {});
-  const body = plain.length ? plain.join("\n").trim() : htmlToText(rich.join("\n"));
+  const body = plain.join("\n").trim() || htmlToText(rich.join("\n"));
   return { body, attachments };
 }
 
@@ -46,7 +56,7 @@ export class GmailBackend {
   }
 
   #get(path, params = {}) {
-    const url = new URL(API + path);
+    const url = new URL(GMAIL_API + path);
     for (const [k, v] of Object.entries(params)) {
       (Array.isArray(v) ? v : [v]).forEach((x) => url.searchParams.append(k, x));
     }

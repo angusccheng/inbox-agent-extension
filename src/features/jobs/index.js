@@ -1,14 +1,15 @@
 // The Jobs tab: read the job posting on the active tab, then either
-// - pull out company + role and append a row to your tracker sheet, or
+// - pull out company + role and append a row to your tracker sheet,
+// - show the rows your tracker already has for that company, or
 // - open a LinkedIn alumni search for that company + role.
 
 import { extractJob } from "./extract.js";
-import { loadTracker, findDuplicate, buildRow, appendRow, highlightStatus, sheetLink, todayMDY } from "./sheet.js";
+import { loadTracker, findDuplicate, companyRows, buildRow, appendRow, highlightStatus, sheetLink, todayMDY } from "./sheet.js";
 import { openAlumniSearch } from "./alumni.js";
-import { syncFromInbox, loadReview, dismissReview } from "./sync.js";
+import { syncFromInbox, loadReview, dismissReview, loadStatusColors, LABEL } from "./sync.js";
 import { autofillPage } from "./autofill.js";
 import { makeModel } from "../../shared/model.js";
-import { reportError, errorMessage } from "../../shared/errors.js";
+import { UserError, reportError, errorMessage } from "../../shared/errors.js";
 import { html, escapeHtml } from "../../shared/ui.js";
 
 const MAX_PAGE_CHARS = 6000;
@@ -22,6 +23,7 @@ export default {
     container.append(
       html(`<div class="toolbar">
         <button type="button" class="add-job-btn primary">Add this job</button>
+        <button type="button" class="check-btn">Check tracker</button>
         <button type="button" class="alumni-btn">Find alumni</button>
         <button type="button" class="sync-btn">Sync from inbox</button>
         <button type="button" class="fill-btn">Fill this page</button>
@@ -32,6 +34,7 @@ export default {
     );
     const els = {
       addJob: container.querySelector(".add-job-btn"),
+      check: container.querySelector(".check-btn"),
       alumni: container.querySelector(".alumni-btn"),
       sync: container.querySelector(".sync-btn"),
       fill: container.querySelector(".fill-btn"),
@@ -49,6 +52,7 @@ export default {
     function setRunning(value) {
       running = value;
       els.addJob.disabled = value;
+      els.check.disabled = value;
       els.alumni.disabled = value;
       els.sync.disabled = value;
       els.fill.disabled = value;
@@ -56,9 +60,12 @@ export default {
 
     async function renderReview() {
       const review = await loadReview();
+      const wasOpen = els.review.querySelector("details")?.open ?? false;
       els.review.innerHTML = "";
       if (!review.length) return;
-      els.review.append(html(`<h2>Needs review · ${review.length}</h2>`));
+      const details = html(`<details class="review-details"${wasOpen ? " open" : ""}>
+        <summary>Needs review · ${review.length}</summary>
+      </details>`);
       const ul = html(`<ul class="review-list"></ul>`);
       for (const item of review) {
         const li = html(`<li class="review-item">
@@ -72,7 +79,14 @@ export default {
         });
         ul.append(li);
       }
-      els.review.append(ul);
+      details.append(ul);
+      els.review.append(details);
+    }
+
+    /** Collapse the review list so it can't cover the job card. */
+    function collapseReview() {
+      const details = els.review.querySelector("details");
+      if (details) details.open = false;
     }
 
     /** Read the active tab's page text and ask Gemini for the company + role. */
@@ -90,40 +104,102 @@ export default {
       return extractJob(model, { url: tab.url, title: result.title, text: result.text.slice(0, MAX_PAGE_CHARS) });
     }
 
-    function renderPreview(tracker, { company, role }, dup) {
+    /** The tracker's rows plus each row's status (read from its Status cell color). */
+    async function loadTrackerWithStatus() {
+      const tracker = await loadTracker(app.settings);
+      return { tracker, statusKeys: await loadStatusColors(app.settings, tracker) };
+    }
+
+    /** The list of rows already in the tracker for this company, marking the same role. */
+    function renderHistory({ tracker, statusKeys }, { company, role }) {
+      const hasStatus = tracker.headers.some((h) => /status/i.test(h));
+      const rows = companyRows(tracker, statusKeys, company, role);
+      if (!rows.length) return html(`<p class="empty">No rows for ${escapeHtml(company)} in your tracker.</p>`);
+      const items = rows.map((r) => {
+        const key = r.statusKey ?? "pending"; // uncolored cells count as Applied, same as sync
+        return `<li class="history-row${r.sameRole ? " same-role" : ""}">
+          <div class="history-top">
+            <span class="who">${escapeHtml(r.role || "(no role)")}</span>
+            ${hasStatus ? `<span class="job-stage ${key}">${LABEL[key]}</span>` : ""}
+          </div>
+          <div class="history-meta">${escapeHtml(r.company)} · ${r.date ? `Applied ${escapeHtml(r.date)}` : "No date"}${
+            r.sameRole ? ` · <strong>Looks like this role</strong>` : ""
+          }</div>
+        </li>`;
+      });
+      return html(`<div class="tracker-history">
+        <h2>In your tracker · ${rows.length}</h2>
+        <ul>${items.join("")}</ul>
+      </div>`);
+    }
+
+    function renderPreview(loaded, { company, role }) {
+      collapseReview();
       els.body.innerHTML = "";
       const card = html(`<div class="job-card">
         <label>Company <input class="company" type="text"></label>
         <label>Role <input class="role" type="text"></label>
         <div class="job-date"></div>
-        ${dup ? `<p class="dup-warning">You already have a row for this company and role.</p>` : ""}
+        <p class="dup-warning" hidden>You already have a row that looks like this job.</p>
         <div class="row">
-          <button type="button" class="add-btn primary">${dup ? "Add anyway" : "Add to sheet"}</button>
+          <button type="button" class="add-btn primary">Add to sheet</button>
           <button type="button" class="cancel-btn secondary">Cancel</button>
         </div>
+        <div class="history-slot"></div>
       </div>`);
-      card.querySelector(".company").value = company;
-      card.querySelector(".role").value = role;
+      const companyInput = card.querySelector(".company");
+      const roleInput = card.querySelector(".role");
+      const addBtn = card.querySelector(".add-btn");
+      const warning = card.querySelector(".dup-warning");
+      companyInput.value = company;
+      roleInput.value = role;
       card.querySelector(".job-date").textContent = `Date applied: ${todayMDY()}`;
-      card.querySelector(".cancel-btn").addEventListener("click", () => (els.body.innerHTML = ""));
-      card.querySelector(".add-btn").addEventListener("click", async () => {
-        const addBtn = card.querySelector(".add-btn");
-        addBtn.disabled = true;
+
+      const currentJob = () => ({ company: companyInput.value.trim(), role: roleInput.value.trim() });
+
+      /** Shows past rows and the duplicate warning for what's in the fields now. Returns whether it's a duplicate. */
+      function refresh() {
+        const job = currentJob();
+        const isDup = Boolean(findDuplicate(loaded.tracker, job.company, job.role));
+        warning.hidden = !isDup;
+        addBtn.textContent = isDup ? "Add anyway" : "Add to sheet";
+        card.querySelector(".history-slot").replaceChildren(...(job.company ? [renderHistory(loaded, job)] : []));
+        return isDup;
+      }
+      function setBusy(value) {
+        for (const el of [companyInput, roleInput, addBtn]) el.disabled = value;
+      }
+
+      companyInput.addEventListener("input", refresh);
+      roleInput.addEventListener("input", refresh);
+      card.querySelector(".cancel-btn").addEventListener("click", () => card.remove());
+      addBtn.addEventListener("click", async () => {
+        const alreadyWarned = !warning.hidden; // the button said "Add anyway" for exactly these values
+        setBusy(true);
         try {
-          const row = buildRow(tracker.headers, {
-            company: card.querySelector(".company").value.trim(),
-            role: card.querySelector(".role").value.trim(),
-            dateApplied: todayMDY(),
-          });
+          // Check again against the sheet as it is now, in case it changed since the preview opened.
+          setStatus("Checking your tracker sheet…");
+          loaded = await loadTrackerWithStatus();
+          setStatus("");
+          if (!card.isConnected) return; // cancelled while checking
+          if (refresh() && !alreadyWarned) return setBusy(false);
+
+          const { tracker } = loaded;
+          card.querySelector(".cancel-btn").disabled = true; // too late to cancel
+          const row = buildRow(tracker.headers, { ...currentJob(), dateApplied: todayMDY() });
           const rowIndex = await appendRow(tracker, app.settings, row);
           await highlightStatus(tracker, app.settings, rowIndex);
-          els.body.innerHTML = `<p class="success">Added to your tracker. <a href="${sheetLink(tracker.spreadsheetId)}" target="_blank" rel="noopener">Open sheet</a></p>`;
+          card.replaceWith(
+            html(`<p class="success">Added to your tracker. <a href="${sheetLink(tracker.spreadsheetId)}" target="_blank" rel="noopener">Open sheet</a></p>`)
+          );
         } catch (err) {
           reportError(err);
           setStatus(errorMessage(err), true);
-          addBtn.disabled = false;
+          card.querySelector(".cancel-btn").disabled = false;
+          setBusy(false);
         }
       });
+      refresh();
       els.body.append(card);
     }
 
@@ -136,10 +212,33 @@ export default {
       try {
         const job = await extractCurrentJob();
         setStatus("Checking your tracker sheet…");
-        const tracker = await loadTracker(app.settings);
-        const dup = findDuplicate(tracker, job.company, job.role);
+        const loaded = await loadTrackerWithStatus();
         setStatus("");
-        renderPreview(tracker, job, dup);
+        renderPreview(loaded, job);
+      } catch (err) {
+        reportError(err);
+        setStatus(errorMessage(err), true);
+      } finally {
+        setRunning(false);
+      }
+    }
+
+    async function onCheckTracker() {
+      if (running) return;
+      if (!app.settings.geminiKey) return setStatus("Add your Gemini API key in Settings first.", true);
+      if (!app.settings.jobsSheetUrl) return setStatus("Add your job tracker sheet's URL in Settings first.", true);
+      setRunning(true);
+      els.body.innerHTML = "";
+      try {
+        const job = await extractCurrentJob();
+        setStatus("Checking your tracker sheet…");
+        const loaded = await loadTrackerWithStatus();
+        if (!loaded.tracker.headers.some((h) => /name|company/i.test(h))) {
+          throw new UserError("Your tracker sheet needs a Name or Company column.");
+        }
+        setStatus("");
+        collapseReview();
+        els.body.append(renderHistory(loaded, job));
       } catch (err) {
         reportError(err);
         setStatus(errorMessage(err), true);
@@ -174,14 +273,22 @@ export default {
       els.body.innerHTML = "";
       try {
         setStatus("Scanning your inbox…");
-        const result = await syncFromInbox(app.settings, makeModel(app.settings));
+        const result = await syncFromInbox(app.settings, makeModel(app.settings), (done, total) =>
+          setStatus(`Reading emails… ${done} of ${total}`)
+        );
         setStatus("");
+        if (result.failedCount) {
+          reportError(result.lastError);
+          setStatus(`${result.failedCount} email${result.failedCount === 1 ? "" : "s"} couldn't be read. Sync again later to retry them. (${errorMessage(result.lastError)})`, true);
+        }
         const parts = [`+${result.updatedCount} updated`];
         if (result.reviewCount) parts.push(`${result.reviewCount} to review`);
         els.body.innerHTML = `<p class="success">${parts.join(", ")}.${
           result.changes.length ? "<br>" + result.changes.map((c) => `${escapeHtml(c.company)}: ${escapeHtml(c.from)} → ${escapeHtml(c.to)}`).join("<br>") : ""
         }</p>`;
         await renderReview();
+        const details = els.review.querySelector("details");
+        if (details) details.open = true;
       } catch (err) {
         reportError(err);
         setStatus(errorMessage(err), true);
@@ -213,6 +320,7 @@ export default {
     }
 
     els.addJob.addEventListener("click", addThisJob);
+    els.check.addEventListener("click", onCheckTracker);
     els.alumni.addEventListener("click", onFindAlumni);
     els.sync.addEventListener("click", onSync);
     els.fill.addEventListener("click", onFillPage);

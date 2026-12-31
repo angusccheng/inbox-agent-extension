@@ -83991,7 +83991,7 @@ function buildTools(backend, { model, settings }) {
       })
     }
   );
-  const readEmail = tool$1(
+  const readEmail2 = tool$1(
     async ({ message_id }) => {
       const m = await backend.read(message_id);
       if (!m) return `No email with id ${message_id}`;
@@ -84058,7 +84058,7 @@ Show this to the user and ask them to confirm. Only if they confirm, call create
       })
     }
   );
-  return [searchEmails, readEmail, proposeCalendarEvent, createCalendarEvent];
+  return [searchEmails, readEmail2, proposeCalendarEvent, createCalendarEvent];
 }
 var surfaceSetupErrors = createMiddleware({
   name: "SurfaceSetupErrors",
@@ -86741,7 +86741,7 @@ init_embeddings();
 init_chunk_array();
 
 // src/shared/gmail.js
-var API = "https://gmail.googleapis.com/gmail/v1/users/me";
+var GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me";
 function decodeBase64Url(data) {
   const b64 = data.replace(/-/g, "+").replace(/_/g, "/");
   const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -86750,10 +86750,14 @@ function decodeBase64Url(data) {
 function htmlToText(html2) {
   const doc = new DOMParser().parseFromString(html2, "text/html");
   doc.querySelectorAll("script, style").forEach((el) => el.remove());
+  doc.querySelectorAll("br, p, div, tr, td, th, li, h1, h2, h3, h4, h5, h6").forEach((el) => el.after("\n"));
   return (doc.body?.innerText || doc.body?.textContent || "").replace(/\n\s*\n+/g, "\n\n").trim();
 }
 function decodeHtmlEntities(s) {
   return new DOMParser().parseFromString(s, "text/html").documentElement.textContent ?? s;
+}
+function decodeEntities(s) {
+  return s.replace(/&#(\d+);/g, (_, n3) => String.fromCharCode(Number(n3))).replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 }
 function headersOf(msg) {
   const out = {};
@@ -86769,7 +86773,7 @@ function extractBody(payload) {
     else if (part.mimeType === "text/html" && data) rich.push(decodeBase64Url(data));
     (part.parts ?? []).forEach(walk);
   })(payload ?? {});
-  const body = plain.length ? plain.join("\n").trim() : htmlToText(rich.join("\n"));
+  const body = plain.join("\n").trim() || htmlToText(rich.join("\n"));
   return { body, attachments };
 }
 var GmailBackend = class {
@@ -86777,7 +86781,7 @@ var GmailBackend = class {
     this.clientId = clientId;
   }
   #get(path3, params = {}) {
-    const url2 = new URL(API + path3);
+    const url2 = new URL(GMAIL_API + path3);
     for (const [k, v] of Object.entries(params)) {
       (Array.isArray(v) ? v : [v]).forEach((x) => url2.searchParams.append(k, x));
     }
@@ -87384,7 +87388,7 @@ var State = Annotation.Root({
   // final sorted list (from collect)
 });
 var URGENCY_ORDER = { high: 0, normal: 1, low: 2 };
-function buildRepliesGraph({ model, findEmails, readEmail, loadVerdicts: loadVerdicts3, saveVerdicts: saveVerdicts3 }) {
+function buildRepliesGraph({ model, findEmails, readEmail: readEmail2, loadVerdicts: loadVerdicts3, saveVerdicts: saveVerdicts3 }) {
   const checker = model.withStructuredOutput(ReplyCheck, { name: "reply_check", method: "jsonSchema" });
   const prompt = PROMPT2.replace("{today}", (/* @__PURE__ */ new Date()).toDateString());
   async function fetch2() {
@@ -87397,7 +87401,7 @@ function buildRepliesGraph({ model, findEmails, readEmail, loadVerdicts: loadVer
   }
   async function check2({ email: email3 }) {
     try {
-      const full = await readEmail(email3.id);
+      const full = await readEmail2(email3.id);
       const body = (full?.body || email3.snippet || "").slice(0, 3e3);
       const verdict = await checker.invoke([
         ["system", prompt],
@@ -87444,33 +87448,24 @@ async function mapLimit(items, limit2, fn) {
 }
 
 // src/features/replies/source.js
-var API2 = "https://gmail.googleapis.com/gmail/v1/users/me";
 var DIRECT_UNREAD_QUERY = "is:unread in:inbox to:me newer_than:30d -category:promotions -category:social -category:updates -category:forums";
 var MAX_EMAILS = 25;
 var AUTOMATED_SENDER = /(no-?reply|do-?not-?reply|notifications?@|notify@|mailer-daemon|newsletter|alerts?@|updates?@|marketing@|news@|digest@|careers?@|recruiting@|talent@|jobs?@|applications?@|ta@|hr@|@[a-z0-9.-]*(myworkday|greenhouse|lever\.co|smartrecruiters|icims|taleo|successfactors|jobvite|workable|ashbyhq|bamboohr)\.)/i;
-function headersOf2(msg) {
-  const out = {};
-  for (const h of msg.payload?.headers ?? []) out[h.name.toLowerCase()] = h.value;
-  return out;
-}
 function looksAutomated(h) {
   return Boolean(
     h["list-unsubscribe"] || h["list-id"] || /bulk|list|junk/i.test(h["precedence"] ?? "") || h["auto-submitted"] && h["auto-submitted"] !== "no" || AUTOMATED_SENDER.test(h["from"] ?? "")
   );
 }
-function decodeEntities(s) {
-  return s.replace(/&#(\d+);/g, (_, n3) => String.fromCharCode(Number(n3))).replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-}
 async function findDirectUnread(settings, { interactive = true } = {}) {
   if (settings.useSample) return new SampleBackend().directUnread();
-  const get = (path3) => googleFetch(settings.clientId, API2 + path3, {}, { interactive });
+  const get = (path3) => googleFetch(settings.clientId, GMAIL_API + path3, {}, { interactive });
   const me = (await get("/profile")).emailAddress.toLowerCase();
   const params = new URLSearchParams({ q: DIRECT_UNREAD_QUERY, maxResults: String(MAX_EMAILS) });
   const refs = (await get(`/messages?${params}`)).messages ?? [];
   const headerNames = ["From", "To", "Cc", "Subject", "Date", "List-Unsubscribe", "List-Id", "Precedence", "Auto-Submitted"];
   const query = "format=metadata&" + headerNames.map((n3) => `metadataHeaders=${n3}`).join("&");
   const msgs = await mapLimit(refs, 5, (r) => get(`/messages/${r.id}?${query}`));
-  return msgs.map((msg) => ({ msg, h: headersOf2(msg) })).filter(({ h }) => (h.to ?? "").toLowerCase().includes(me) && !looksAutomated(h)).map(({ msg, h }) => ({
+  return msgs.map((msg) => ({ msg, h: headersOf(msg) })).filter(({ h }) => (h.to ?? "").toLowerCase().includes(me) && !looksAutomated(h)).map(({ msg, h }) => ({
     id: msg.id,
     from: h.from ?? "",
     subject: h.subject ?? "(no subject)",
@@ -87680,8 +87675,108 @@ ${text || ""}`;
   ]);
 }
 
+// src/features/jobs/match.js
+function normCompany(s) {
+  return (s ?? "").toLowerCase().replace(/\.com\b/g, "").replace(/[.,'’]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").replace(/\b(inc|llc|corp|corporation|co|ltd|company)\b/g, "").replace(/\s+/g, " ").trim();
+}
+function companiesMatch(a, b) {
+  const na = normCompany(a);
+  const nb = normCompany(b);
+  if (!na || !nb) return false;
+  if (na.replace(/ /g, "") === nb.replace(/ /g, "")) return true;
+  const [shorter, longer] = na.length <= nb.length ? [na, nb] : [nb, na];
+  return shorter.length >= 3 && ` ${longer} `.includes(` ${shorter} `);
+}
+var REWRITES = [
+  [/\bfront end\b/g, "frontend"],
+  [/\bback end\b/g, "backend"],
+  [/\bfull stack\b/g, "fullstack"],
+  [/\bco op\b/g, "intern"],
+  [/\b(new|recent|university|college) (grad|graduate)s?\b|\bearly career\b|\bentry level\b/g, "grad"],
+  [/\b(full|part) time\b/g, " "],
+  [/\bswe\b/g, "software engineer"],
+  [/\bsde\b/g, "software development engineer"],
+  [/\bml\b/g, "machine learning"]
+];
+var SAME_WORD = {
+  internship: "intern",
+  interns: "intern",
+  internships: "intern",
+  coop: "intern",
+  graduate: "grad",
+  graduates: "grad",
+  grads: "grad",
+  engineering: "engineer",
+  engineers: "engineer",
+  eng: "engineer",
+  developer: "development",
+  developers: "development",
+  dev: "development",
+  scientist: "science",
+  scientists: "science",
+  sr: "senior",
+  jr: "junior",
+  mgr: "manager",
+  i: "1",
+  ii: "2",
+  iii: "3",
+  iv: "4"
+};
+var LEVELS = /* @__PURE__ */ new Set(["intern", "grad", "junior", "senior", "staff", "principal", "lead", "phd", "1", "2", "3", "4"]);
+var IGNORED = /* @__PURE__ */ new Set([
+  "summer",
+  "fall",
+  "autumn",
+  "winter",
+  "spring",
+  "season",
+  // seasons (years are dropped below)
+  "a",
+  "an",
+  "and",
+  "at",
+  "for",
+  "in",
+  "of",
+  "or",
+  "the",
+  "to",
+  "with",
+  "job",
+  "position",
+  "role",
+  "opportunity",
+  "program",
+  "remote",
+  "hybrid",
+  "onsite",
+  "bs",
+  "ms"
+]);
+function roleParts(s) {
+  let text = (s ?? "").toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu, " ").trim();
+  for (const [pattern, replacement] of REWRITES) text = text.replace(pattern, replacement);
+  const levels = /* @__PURE__ */ new Set();
+  const words = /* @__PURE__ */ new Set();
+  for (const raw of text.split(" ")) {
+    const word = Object.hasOwn(SAME_WORD, raw) ? SAME_WORD[raw] : raw;
+    if (!word || IGNORED.has(word) || /^[a-z]*\d{3,}$/.test(word)) continue;
+    (LEVELS.has(word) ? levels : words).add(word);
+  }
+  return { levels, words };
+}
+function rolesMatch(a, b) {
+  const ra = roleParts(a);
+  const rb = roleParts(b);
+  if (ra.levels.size !== rb.levels.size || [...ra.levels].some((l) => !rb.levels.has(l))) return false;
+  if (!ra.words.size && !rb.words.size) return ra.levels.size > 0;
+  const shared = [...ra.words].filter((w) => rb.words.has(w)).length;
+  const total = ra.words.size + rb.words.size - shared;
+  return shared / total > 0.5;
+}
+
 // src/features/jobs/sheet.js
-var API3 = "https://sheets.googleapis.com/v4/spreadsheets";
+var API = "https://sheets.googleapis.com/v4/spreadsheets";
 function parseSheetUrl(url2) {
   const idMatch = /\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/.exec(url2 || "");
   if (!idMatch) {
@@ -87694,7 +87789,7 @@ function quote(title) {
   return `'${title.replace(/'/g, "''")}'`;
 }
 async function sheetInfo(settings, spreadsheetId, gid) {
-  const meta3 = await googleFetch(settings.clientId, `${API3}/${spreadsheetId}?fields=sheets.properties`, {});
+  const meta3 = await googleFetch(settings.clientId, `${API}/${spreadsheetId}?fields=sheets.properties`, {});
   const sheet = meta3.sheets.find((s) => s.properties.sheetId === gid) ?? meta3.sheets[0];
   return { title: sheet.properties.title, sheetId: sheet.properties.sheetId };
 }
@@ -87703,17 +87798,30 @@ async function loadTracker(settings) {
   const { spreadsheetId, gid } = parseSheetUrl(settings.jobsSheetUrl);
   const { title, sheetId } = await sheetInfo(settings, spreadsheetId, gid);
   const range = `${quote(title)}!A1:Z`;
-  const { values = [] } = await googleFetch(settings.clientId, `${API3}/${spreadsheetId}/values/${encodeURIComponent(range)}`, {});
+  const { values = [] } = await googleFetch(settings.clientId, `${API}/${spreadsheetId}/values/${encodeURIComponent(range)}`, {});
   const [headers = [], ...rows] = values;
   return { spreadsheetId, sheetId, title, headers, rows };
 }
-function findDuplicate({ headers, rows }, company, role) {
-  const nameCol = headers.findIndex((h) => /name|company/i.test(h));
-  const roleCol = headers.findIndex((h) => /role|title|position/i.test(h));
-  if (nameCol < 0 || roleCol < 0) return null;
-  const norm = (s) => (s ?? "").trim().toLowerCase();
-  const match = rows.find((r) => norm(r[nameCol]) === norm(company) && norm(r[roleCol]) === norm(role));
-  return match ? {} : null;
+function columnsOf(headers) {
+  return {
+    name: headers.findIndex((h) => /name|company/i.test(h)),
+    role: headers.findIndex((h) => /role|title|position/i.test(h)),
+    date: headers.findIndex((h) => /date/i.test(h))
+  };
+}
+function companyRows({ headers, rows }, statusKeys, company, role) {
+  const col = columnsOf(headers);
+  if (col.name < 0) return [];
+  return rows.map((row, i) => ({
+    company: row[col.name] ?? "",
+    role: row[col.role] ?? "",
+    date: row[col.date] ?? "",
+    statusKey: statusKeys[i] ?? null,
+    sameRole: rolesMatch(row[col.role], role)
+  })).filter((r) => companiesMatch(r.company, company));
+}
+function findDuplicate(tracker, company, role) {
+  return companyRows(tracker, [], company, role).find((r) => r.sameRole) ?? null;
 }
 function buildRow(headers, { company, role, dateApplied }) {
   return headers.map((h) => {
@@ -87728,7 +87836,7 @@ async function appendRow({ spreadsheetId, title }, settings, row) {
   const range = `${quote(title)}!A1`;
   const res = await googleFetch(
     settings.clientId,
-    `${API3}/${spreadsheetId}/values/${encodeURIComponent(range)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+    `${API}/${spreadsheetId}/values/${encodeURIComponent(range)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ values: [row] }) }
   );
   const rowMatch = /![A-Z]+(\d+)/.exec(res?.updates?.updatedRange ?? "");
@@ -87739,7 +87847,7 @@ async function highlightStatus({ spreadsheetId, sheetId, headers }, settings, ro
   if (rowIndex == null) return;
   const statusCol = headers.findIndex((h) => /status/i.test(h));
   if (statusCol < 0) return;
-  await googleFetch(settings.clientId, `${API3}/${spreadsheetId}:batchUpdate`, {
+  await googleFetch(settings.clientId, `${API}/${spreadsheetId}:batchUpdate`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -87824,12 +87932,13 @@ async function openAlumniSearch(linkedinSchool, { company }) {
 }
 
 // src/features/jobs/sync.js
-var GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me";
 var SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets";
 var LAST_SYNC_KEY = "jobsSyncLastRun";
 var VERDICTS_KEY = "jobsSyncVerdicts";
 var REVIEW_KEY = "jobsSyncReview";
-var MAX_EMAILS2 = 40;
+var MAX_BODY_CHARS2 = 3e3;
+var MAX_FAILURES_IN_A_ROW = 5;
+var OVERLAP_MS = 36e5;
 var MAX_PARALLEL2 = 3;
 var DEFAULT_LOOKBACK_DAYS = 60;
 var SEARCH_TERMS = [
@@ -87867,38 +87976,29 @@ async function saveReview(list) {
 async function dismissReview(messageId) {
   await saveReview((await loadReview()).filter((r) => r.messageId !== messageId));
 }
-function headersOf3(msg) {
-  const out = {};
-  for (const h of msg.payload?.headers ?? []) out[h.name.toLowerCase()] = h.value;
-  return out;
+function bodyText(msg) {
+  const body = extractBody(msg.payload).body.replace(/https?:\/\/\S+/g, " ").replace(/[\u00AD\u034F\u200B-\u200F\u2060\uFEFF]/g, "").replace(/[^\S\n]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
+  const text = body.length < 200 ? `${decodeEntities(msg.snippet ?? "")}
+${body}`.trim() : body;
+  return text.slice(0, MAX_BODY_CHARS2);
 }
-function decodeEntities2(s) {
-  return s.replace(/&#(\d+);/g, (_, n3) => String.fromCharCode(Number(n3))).replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+async function findCandidateIds(settings, sinceMs) {
+  const query = `in:inbox after:${Math.floor(sinceMs / 1e3)} (${SEARCH_TERMS.join(" OR ")}) -category:promotions -category:social`;
+  const ids = [];
+  let pageToken;
+  do {
+    const params = new URLSearchParams({ q: query, maxResults: "500" });
+    if (pageToken) params.set("pageToken", pageToken);
+    const page = await googleFetch(settings.clientId, `${GMAIL_API}/messages?${params}`, {});
+    ids.push(...(page.messages ?? []).map((m) => m.id));
+    pageToken = page.nextPageToken;
+  } while (pageToken);
+  return ids.reverse();
 }
-function normCompany(s) {
-  return (s ?? "").toLowerCase().replace(/[.,]/g, "").replace(/\b(inc|llc|corp|corporation|co|ltd|company)\b/g, "").replace(/\s+/g, " ").trim();
-}
-function companiesMatch(a, b) {
-  const na = normCompany(a);
-  const nb = normCompany(b);
-  if (!na || !nb) return false;
-  if (na === nb) return true;
-  const [shorter, longer] = na.length <= nb.length ? [na, nb] : [nb, na];
-  return shorter.length >= 3 && longer.includes(shorter);
-}
-async function findCandidateEmails(settings, sinceMs) {
-  const get = (path3) => googleFetch(settings.clientId, GMAIL_API + path3, {});
-  const days = Math.max(1, Math.ceil((Date.now() - sinceMs) / 864e5)) || DEFAULT_LOOKBACK_DAYS;
-  const query = `in:inbox newer_than:${days}d (${SEARCH_TERMS.join(" OR ")}) -category:promotions -category:social`;
-  const params = new URLSearchParams({ q: query, maxResults: String(MAX_EMAILS2) });
-  const refs = (await get(`/messages?${params}`)).messages ?? [];
-  const headerNames = ["From", "Subject", "Date"];
-  const hq = "format=metadata&" + headerNames.map((n3) => `metadataHeaders=${n3}`).join("&");
-  const msgs = await mapLimit(refs, MAX_PARALLEL2, (r) => get(`/messages/${r.id}?${hq}`));
-  return msgs.map((msg) => {
-    const h = headersOf3(msg);
-    return { id: msg.id, from: h.from ?? "", subject: h.subject ?? "", date: h.date ?? "", snippet: decodeEntities2(msg.snippet ?? "") };
-  });
+async function readEmail(settings, id) {
+  const msg = await googleFetch(settings.clientId, `${GMAIL_API}/messages/${id}?format=full`, {});
+  const h = headersOf(msg);
+  return { id, from: h.from ?? "", subject: h.subject ?? "", date: h.date ?? "", receivedMs: Number(msg.internalDate), body: bodyText(msg) };
 }
 var Classification = object({
   isJobRelated: boolean2().describe("True if this is about a job application the user submitted."),
@@ -87918,7 +88018,7 @@ async function classifyEmail(model, email3) {
     ["human", `From: ${email3.from}
 Subject: ${email3.subject}
 
-${email3.snippet}`]
+${email3.body}`]
   ]);
 }
 var COLOR = {
@@ -87976,56 +88076,80 @@ async function writeStatus(settings, tracker, rowIndex0, category) {
     })
   });
 }
-async function syncFromInbox(settings, model) {
-  const tracker = await loadTracker(settings);
-  const nameCol = tracker.headers.findIndex((h) => /name|company/i.test(h));
-  if (nameCol < 0) throw new Error("Tracker sheet needs a Name/Company column.");
-  const since = await lastSyncRun();
-  const emails = await findCandidateEmails(settings, since || Date.now() - DEFAULT_LOOKBACK_DAYS * 864e5);
+async function syncFromInbox(settings, model, onProgress = () => {
+}) {
+  requireNameColumn(await loadTracker(settings));
+  const startedAt = Date.now();
+  const since = await lastSyncRun() || startedAt - DEFAULT_LOOKBACK_DAYS * 864e5;
+  const ids = await findCandidateIds(settings, since - OVERLAP_MS);
   const verdicts = await loadVerdicts2();
-  const fresh = emails.filter((e) => !verdicts[e.id]);
-  const classified = await mapLimit(fresh, MAX_PARALLEL2, async (email3) => {
+  const todo = ids.filter((id) => !verdicts[id]?.handled);
+  const emails = [];
+  let retryFrom = Infinity;
+  let failedCount = 0;
+  let failuresInARow = 0;
+  let lastError = null;
+  let done = 0;
+  await mapLimit(todo, MAX_PARALLEL2, async (id) => {
+    let email3 = null;
     try {
-      return { email: email3, verdict: await classifyEmail(model, email3) };
-    } catch {
-      return { email: email3, verdict: null };
+      if (failuresInARow >= MAX_FAILURES_IN_A_ROW) throw lastError;
+      email3 = await readEmail(settings, id);
+      if (!verdicts[id]) {
+        verdicts[id] = await classifyEmail(model, email3);
+        await saveVerdicts2(verdicts);
+      }
+      emails.push(email3);
+      failuresInARow = 0;
+    } catch (err) {
+      if (findUserError(err)) throw err;
+      failedCount++;
+      failuresInARow++;
+      lastError = err;
+      retryFrom = Math.min(retryFrom, email3?.receivedMs || since);
     }
+    onProgress(++done, todo.length);
   });
-  for (const { email: email3, verdict } of classified) if (verdict) verdicts[email3.id] = verdict;
-  await saveVerdicts2(verdicts);
+  emails.sort((a, b) => a.receivedMs - b.receivedMs);
+  const tracker = await loadTracker(settings);
+  const nameCol = requireNameColumn(tracker);
   const statusColors = await loadStatusColors(settings, tracker);
   const review = await loadReview();
   const reviewIds = new Set(review.map((r) => r.messageId));
   const changes = [];
-  for (const email3 of emails) {
-    const verdict = verdicts[email3.id];
-    if (!verdict || !verdict.isJobRelated || verdict.category === "other" || verdict.category === "confirmation") continue;
-    if (reviewIds.has(email3.id)) continue;
+  async function applyVerdict(email3, verdict) {
+    if (!verdict.isJobRelated || verdict.category === "other" || verdict.category === "confirmation") return;
+    if (reviewIds.has(email3.id)) return;
     const flag = (reason) => review.push({ messageId: email3.id, subject: email3.subject, from: email3.from, date: email3.date, company: verdict.company, category: verdict.category, reason });
-    if (verdict.confidence === "low" || !verdict.company) {
-      flag("Low confidence");
-      continue;
-    }
+    if (verdict.confidence === "low" || !verdict.company) return flag("Low confidence");
     const matches2 = tracker.rows.map((row, i2) => ({ row, i: i2 })).filter(({ row }) => companiesMatch(row[nameCol], verdict.company));
-    if (matches2.length === 0) {
-      flag("No matching row \u2014 possible new application");
-      continue;
-    }
-    if (matches2.length > 1) {
-      flag(`${matches2.length} rows match "${verdict.company}"`);
-      continue;
-    }
+    if (matches2.length === 0) return flag("No matching row \u2014 possible new application");
+    if (matches2.length > 1) return flag(`${matches2.length} rows match "${verdict.company}"`);
     const { i } = matches2[0];
     const prevKey = statusColors[i] ?? "pending";
-    if ((RANK[prevKey] ?? 0) >= 3) continue;
-    if (verdict.category === prevKey) continue;
+    if (RANK[prevKey] >= 3) return;
+    if (verdict.category === prevKey) return;
+    if (RANK[verdict.category] < RANK[prevKey]) return flag(`Row is already at "${LABEL[prevKey]}"`);
     await writeStatus(settings, tracker, i, verdict.category);
     statusColors[i] = verdict.category;
-    changes.push({ company: tracker.rows[i][nameCol], from: LABEL[prevKey] ?? prevKey, to: LABEL[verdict.category] });
+    changes.push({ company: tracker.rows[i][nameCol], from: LABEL[prevKey], to: LABEL[verdict.category] });
   }
-  await saveReview(review);
-  await chrome.storage.local.set({ [LAST_SYNC_KEY]: Date.now() });
-  return { updatedCount: changes.length, changes, reviewCount: review.length };
+  try {
+    for (const email3 of emails) {
+      await applyVerdict(email3, verdicts[email3.id]);
+      verdicts[email3.id].handled = true;
+    }
+  } finally {
+    await saveReview(review);
+    await saveVerdicts2(verdicts);
+  }
+  await chrome.storage.local.set({ [LAST_SYNC_KEY]: Math.min(startedAt, retryFrom) });
+  return { updatedCount: changes.length, changes, reviewCount: review.length, failedCount, lastError };
+}
+function requireNameColumn(tracker) {
+  const nameCol = tracker.headers.findIndex((h) => /name|company/i.test(h));
+  if (nameCol < 0) throw new UserError("Your tracker sheet needs a Name or Company column.");
+  return nameCol;
 }
 
 // src/features/jobs/autofill.js
@@ -88121,6 +88245,7 @@ var jobs_default = {
     container.append(
       html(`<div class="toolbar">
         <button type="button" class="add-job-btn primary">Add this job</button>
+        <button type="button" class="check-btn">Check tracker</button>
         <button type="button" class="alumni-btn">Find alumni</button>
         <button type="button" class="sync-btn">Sync from inbox</button>
         <button type="button" class="fill-btn">Fill this page</button>
@@ -88131,6 +88256,7 @@ var jobs_default = {
     );
     const els2 = {
       addJob: container.querySelector(".add-job-btn"),
+      check: container.querySelector(".check-btn"),
       alumni: container.querySelector(".alumni-btn"),
       sync: container.querySelector(".sync-btn"),
       fill: container.querySelector(".fill-btn"),
@@ -88146,15 +88272,19 @@ var jobs_default = {
     function setRunning(value) {
       running = value;
       els2.addJob.disabled = value;
+      els2.check.disabled = value;
       els2.alumni.disabled = value;
       els2.sync.disabled = value;
       els2.fill.disabled = value;
     }
     async function renderReview() {
       const review = await loadReview();
+      const wasOpen = els2.review.querySelector("details")?.open ?? false;
       els2.review.innerHTML = "";
       if (!review.length) return;
-      els2.review.append(html(`<h2>Needs review \xB7 ${review.length}</h2>`));
+      const details = html(`<details class="review-details"${wasOpen ? " open" : ""}>
+        <summary>Needs review \xB7 ${review.length}</summary>
+      </details>`);
       const ul = html(`<ul class="review-list"></ul>`);
       for (const item of review) {
         const li = html(`<li class="review-item">
@@ -88168,7 +88298,12 @@ var jobs_default = {
         });
         ul.append(li);
       }
-      els2.review.append(ul);
+      details.append(ul);
+      els2.review.append(details);
+    }
+    function collapseReview() {
+      const details = els2.review.querySelector("details");
+      if (details) details.open = false;
     }
     async function extractCurrentJob() {
       setStatus2("Reading this tab\u2026");
@@ -88182,40 +88317,90 @@ var jobs_default = {
       const model = makeModel(app2.settings);
       return extractJob(model, { url: tab.url, title: result.title, text: result.text.slice(0, MAX_PAGE_CHARS) });
     }
-    function renderPreview(tracker, { company, role }, dup) {
+    async function loadTrackerWithStatus() {
+      const tracker = await loadTracker(app2.settings);
+      return { tracker, statusKeys: await loadStatusColors(app2.settings, tracker) };
+    }
+    function renderHistory({ tracker, statusKeys }, { company, role }) {
+      const hasStatus = tracker.headers.some((h) => /status/i.test(h));
+      const rows = companyRows(tracker, statusKeys, company, role);
+      if (!rows.length) return html(`<p class="empty">No rows for ${escapeHtml2(company)} in your tracker.</p>`);
+      const items = rows.map((r) => {
+        const key = r.statusKey ?? "pending";
+        return `<li class="history-row${r.sameRole ? " same-role" : ""}">
+          <div class="history-top">
+            <span class="who">${escapeHtml2(r.role || "(no role)")}</span>
+            ${hasStatus ? `<span class="job-stage ${key}">${LABEL[key]}</span>` : ""}
+          </div>
+          <div class="history-meta">${escapeHtml2(r.company)} \xB7 ${r.date ? `Applied ${escapeHtml2(r.date)}` : "No date"}${r.sameRole ? ` \xB7 <strong>Looks like this role</strong>` : ""}</div>
+        </li>`;
+      });
+      return html(`<div class="tracker-history">
+        <h2>In your tracker \xB7 ${rows.length}</h2>
+        <ul>${items.join("")}</ul>
+      </div>`);
+    }
+    function renderPreview(loaded, { company, role }) {
+      collapseReview();
       els2.body.innerHTML = "";
       const card = html(`<div class="job-card">
         <label>Company <input class="company" type="text"></label>
         <label>Role <input class="role" type="text"></label>
         <div class="job-date"></div>
-        ${dup ? `<p class="dup-warning">You already have a row for this company and role.</p>` : ""}
+        <p class="dup-warning" hidden>You already have a row that looks like this job.</p>
         <div class="row">
-          <button type="button" class="add-btn primary">${dup ? "Add anyway" : "Add to sheet"}</button>
+          <button type="button" class="add-btn primary">Add to sheet</button>
           <button type="button" class="cancel-btn secondary">Cancel</button>
         </div>
+        <div class="history-slot"></div>
       </div>`);
-      card.querySelector(".company").value = company;
-      card.querySelector(".role").value = role;
+      const companyInput = card.querySelector(".company");
+      const roleInput = card.querySelector(".role");
+      const addBtn = card.querySelector(".add-btn");
+      const warning = card.querySelector(".dup-warning");
+      companyInput.value = company;
+      roleInput.value = role;
       card.querySelector(".job-date").textContent = `Date applied: ${todayMDY()}`;
-      card.querySelector(".cancel-btn").addEventListener("click", () => els2.body.innerHTML = "");
-      card.querySelector(".add-btn").addEventListener("click", async () => {
-        const addBtn = card.querySelector(".add-btn");
-        addBtn.disabled = true;
+      const currentJob = () => ({ company: companyInput.value.trim(), role: roleInput.value.trim() });
+      function refresh() {
+        const job = currentJob();
+        const isDup = Boolean(findDuplicate(loaded.tracker, job.company, job.role));
+        warning.hidden = !isDup;
+        addBtn.textContent = isDup ? "Add anyway" : "Add to sheet";
+        card.querySelector(".history-slot").replaceChildren(...job.company ? [renderHistory(loaded, job)] : []);
+        return isDup;
+      }
+      function setBusy(value) {
+        for (const el of [companyInput, roleInput, addBtn]) el.disabled = value;
+      }
+      companyInput.addEventListener("input", refresh);
+      roleInput.addEventListener("input", refresh);
+      card.querySelector(".cancel-btn").addEventListener("click", () => card.remove());
+      addBtn.addEventListener("click", async () => {
+        const alreadyWarned = !warning.hidden;
+        setBusy(true);
         try {
-          const row = buildRow(tracker.headers, {
-            company: card.querySelector(".company").value.trim(),
-            role: card.querySelector(".role").value.trim(),
-            dateApplied: todayMDY()
-          });
+          setStatus2("Checking your tracker sheet\u2026");
+          loaded = await loadTrackerWithStatus();
+          setStatus2("");
+          if (!card.isConnected) return;
+          if (refresh() && !alreadyWarned) return setBusy(false);
+          const { tracker } = loaded;
+          card.querySelector(".cancel-btn").disabled = true;
+          const row = buildRow(tracker.headers, { ...currentJob(), dateApplied: todayMDY() });
           const rowIndex = await appendRow(tracker, app2.settings, row);
           await highlightStatus(tracker, app2.settings, rowIndex);
-          els2.body.innerHTML = `<p class="success">Added to your tracker. <a href="${sheetLink(tracker.spreadsheetId)}" target="_blank" rel="noopener">Open sheet</a></p>`;
+          card.replaceWith(
+            html(`<p class="success">Added to your tracker. <a href="${sheetLink(tracker.spreadsheetId)}" target="_blank" rel="noopener">Open sheet</a></p>`)
+          );
         } catch (err) {
           reportError(err);
           setStatus2(errorMessage(err), true);
-          addBtn.disabled = false;
+          card.querySelector(".cancel-btn").disabled = false;
+          setBusy(false);
         }
       });
+      refresh();
       els2.body.append(card);
     }
     async function addThisJob() {
@@ -88227,10 +88412,32 @@ var jobs_default = {
       try {
         const job = await extractCurrentJob();
         setStatus2("Checking your tracker sheet\u2026");
-        const tracker = await loadTracker(app2.settings);
-        const dup = findDuplicate(tracker, job.company, job.role);
+        const loaded = await loadTrackerWithStatus();
         setStatus2("");
-        renderPreview(tracker, job, dup);
+        renderPreview(loaded, job);
+      } catch (err) {
+        reportError(err);
+        setStatus2(errorMessage(err), true);
+      } finally {
+        setRunning(false);
+      }
+    }
+    async function onCheckTracker() {
+      if (running) return;
+      if (!app2.settings.geminiKey) return setStatus2("Add your Gemini API key in Settings first.", true);
+      if (!app2.settings.jobsSheetUrl) return setStatus2("Add your job tracker sheet's URL in Settings first.", true);
+      setRunning(true);
+      els2.body.innerHTML = "";
+      try {
+        const job = await extractCurrentJob();
+        setStatus2("Checking your tracker sheet\u2026");
+        const loaded = await loadTrackerWithStatus();
+        if (!loaded.tracker.headers.some((h) => /name|company/i.test(h))) {
+          throw new UserError("Your tracker sheet needs a Name or Company column.");
+        }
+        setStatus2("");
+        collapseReview();
+        els2.body.append(renderHistory(loaded, job));
       } catch (err) {
         reportError(err);
         setStatus2(errorMessage(err), true);
@@ -88263,12 +88470,22 @@ var jobs_default = {
       els2.body.innerHTML = "";
       try {
         setStatus2("Scanning your inbox\u2026");
-        const result = await syncFromInbox(app2.settings, makeModel(app2.settings));
+        const result = await syncFromInbox(
+          app2.settings,
+          makeModel(app2.settings),
+          (done, total) => setStatus2(`Reading emails\u2026 ${done} of ${total}`)
+        );
         setStatus2("");
+        if (result.failedCount) {
+          reportError(result.lastError);
+          setStatus2(`${result.failedCount} email${result.failedCount === 1 ? "" : "s"} couldn't be read. Sync again later to retry them. (${errorMessage(result.lastError)})`, true);
+        }
         const parts = [`+${result.updatedCount} updated`];
         if (result.reviewCount) parts.push(`${result.reviewCount} to review`);
         els2.body.innerHTML = `<p class="success">${parts.join(", ")}.${result.changes.length ? "<br>" + result.changes.map((c) => `${escapeHtml2(c.company)}: ${escapeHtml2(c.from)} \u2192 ${escapeHtml2(c.to)}`).join("<br>") : ""}</p>`;
         await renderReview();
+        const details = els2.review.querySelector("details");
+        if (details) details.open = true;
       } catch (err) {
         reportError(err);
         setStatus2(errorMessage(err), true);
@@ -88296,6 +88513,7 @@ var jobs_default = {
       }
     }
     els2.addJob.addEventListener("click", addThisJob);
+    els2.check.addEventListener("click", onCheckTracker);
     els2.alumni.addEventListener("click", onFindAlumni);
     els2.sync.addEventListener("click", onSync);
     els2.fill.addEventListener("click", onFillPage);

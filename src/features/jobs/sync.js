@@ -13,15 +13,19 @@
 
 import { googleFetch } from "../../shared/auth.js";
 import { mapLimit } from "../../shared/concurrency.js";
+import { UserError, findUserError } from "../../shared/errors.js";
+import { GMAIL_API, decodeEntities, extractBody, headersOf } from "../../shared/gmail.js";
+import { companiesMatch } from "./match.js";
 import { loadTracker } from "./sheet.js";
 import * as z from "zod";
 
-const GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me";
 const SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets";
 const LAST_SYNC_KEY = "jobsSyncLastRun";
-const VERDICTS_KEY = "jobsSyncVerdicts"; // { [messageId]: classification }
+const VERDICTS_KEY = "jobsSyncVerdicts"; // { [messageId]: classification + handled: true once acted on }
 const REVIEW_KEY = "jobsSyncReview"; // [{ messageId, subject, from, date, company, category, reason }]
-const MAX_EMAILS = 40;
+const MAX_BODY_CHARS = 3000;
+const MAX_FAILURES_IN_A_ROW = 5;
+const OVERLAP_MS = 3_600_000; // look back an extra hour, for emails Gmail was slow to index
 const MAX_PARALLEL = 3;
 const DEFAULT_LOOKBACK_DAYS = 60;
 
@@ -53,53 +57,41 @@ export async function dismissReview(messageId) {
   await saveReview((await loadReview()).filter((r) => r.messageId !== messageId));
 }
 
-function headersOf(msg) {
-  const out = {};
-  for (const h of msg.payload?.headers ?? []) out[h.name.toLowerCase()] = h.value;
-  return out;
-}
-function decodeEntities(s) {
-  return s
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
-    .replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-}
-
 /**
- * Normalizes a company name for matching: strips legal suffixes (Inc, LLC, Corp...) and
- * punctuation, so "Applied Materials, Inc." and "Applied Materials" line up.
+ * The start of the email's body as plain text. Links and invisible filler are dropped first, so
+ * the limit is spent on real words. Very short bodies ("view this in a browser") get Gmail's
+ * preview text too.
  */
-function normCompany(s) {
-  return (s ?? "")
-    .toLowerCase()
-    .replace(/[.,]/g, "")
-    .replace(/\b(inc|llc|corp|corporation|co|ltd|company)\b/g, "")
-    .replace(/\s+/g, " ")
+function bodyText(msg) {
+  const body = extractBody(msg.payload)
+    .body.replace(/https?:\/\/\S+/g, " ")
+    .replace(/[\u00AD\u034F\u200B-\u200F\u2060\uFEFF]/g, "")
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/\s*\n\s*/g, "\n")
     .trim();
+  const text = body.length < 200 ? `${decodeEntities(msg.snippet ?? "")}\n${body}`.trim() : body;
+  return text.slice(0, MAX_BODY_CHARS);
 }
 
-/** Same company, allowing one name to be a shorter form of the other (min 3 chars, to avoid noise). */
-function companiesMatch(a, b) {
-  const na = normCompany(a);
-  const nb = normCompany(b);
-  if (!na || !nb) return false;
-  if (na === nb) return true;
-  const [shorter, longer] = na.length <= nb.length ? [na, nb] : [nb, na];
-  return shorter.length >= 3 && longer.includes(shorter);
+/** Ids of every matching email since then (all pages), oldest first. */
+async function findCandidateIds(settings, sinceMs) {
+  const query = `in:inbox after:${Math.floor(sinceMs / 1000)} (${SEARCH_TERMS.join(" OR ")}) -category:promotions -category:social`;
+  const ids = [];
+  let pageToken;
+  do {
+    const params = new URLSearchParams({ q: query, maxResults: "500" });
+    if (pageToken) params.set("pageToken", pageToken);
+    const page = await googleFetch(settings.clientId, `${GMAIL_API}/messages?${params}`, {});
+    ids.push(...(page.messages ?? []).map((m) => m.id));
+    pageToken = page.nextPageToken;
+  } while (pageToken);
+  return ids.reverse(); // Gmail lists newest first
 }
 
-async function findCandidateEmails(settings, sinceMs) {
-  const get = (path) => googleFetch(settings.clientId, GMAIL_API + path, {});
-  const days = Math.max(1, Math.ceil((Date.now() - sinceMs) / 86_400_000)) || DEFAULT_LOOKBACK_DAYS;
-  const query = `in:inbox newer_than:${days}d (${SEARCH_TERMS.join(" OR ")}) -category:promotions -category:social`;
-  const params = new URLSearchParams({ q: query, maxResults: String(MAX_EMAILS) });
-  const refs = (await get(`/messages?${params}`)).messages ?? [];
-  const headerNames = ["From", "Subject", "Date"];
-  const hq = "format=metadata&" + headerNames.map((n) => `metadataHeaders=${n}`).join("&");
-  const msgs = await mapLimit(refs, MAX_PARALLEL, (r) => get(`/messages/${r.id}?${hq}`));
-  return msgs.map((msg) => {
-    const h = headersOf(msg);
-    return { id: msg.id, from: h.from ?? "", subject: h.subject ?? "", date: h.date ?? "", snippet: decodeEntities(msg.snippet ?? "") };
-  });
+async function readEmail(settings, id) {
+  const msg = await googleFetch(settings.clientId, `${GMAIL_API}/messages/${id}?format=full`, {});
+  const h = headersOf(msg);
+  return { id, from: h.from ?? "", subject: h.subject ?? "", date: h.date ?? "", receivedMs: Number(msg.internalDate), body: bodyText(msg) };
 }
 
 const Classification = z.object({
@@ -123,7 +115,7 @@ async function classifyEmail(model, email) {
       "You read one email and decide if it's about a job application the user submitted, which company it's " +
         "from, and what stage it reflects.",
     ],
-    ["human", `From: ${email.from}\nSubject: ${email.subject}\n\n${email.snippet}`],
+    ["human", `From: ${email.from}\nSubject: ${email.subject}\n\n${email.body}`],
   ]);
 }
 
@@ -135,7 +127,7 @@ const COLOR = {
   rejection: { red: 0.91764706, green: 0.6, blue: 0.6 },
 };
 const RANK = { pending: 0, confirmation: 0, interview_invite: 1, waiting_results: 2, offer: 3, rejection: 3 };
-const LABEL = { pending: "Applied", interview_invite: "Interview", waiting_results: "Waiting on results", offer: "Offer", rejection: "Rejected" };
+export const LABEL = { pending: "Applied", interview_invite: "Interview", waiting_results: "Waiting on results", offer: "Offer", rejection: "Rejected" };
 
 function colorKeyOf(color) {
   if (!color) return "pending";
@@ -147,7 +139,7 @@ function colorKeyOf(color) {
 }
 
 /** Each row's Status-cell color, to know its real current stage (the text next to it is freeform). */
-async function loadStatusColors(settings, tracker) {
+export async function loadStatusColors(settings, tracker) {
   const statusCol = tracker.headers.findIndex((h) => /status/i.test(h));
   if (statusCol < 0 || !tracker.rows.length) return [];
   const colLetter = String.fromCharCode(65 + statusCol);
@@ -188,69 +180,99 @@ async function writeStatus(settings, tracker, rowIndex0, category) {
 }
 
 /**
- * Runs one sync pass. Returns { updatedCount, changes: [{ company, from, to }], reviewCount }.
+ * Runs one sync pass. Returns { updatedCount, changes: [{ company, from, to }], reviewCount,
+ * failedCount, lastError }. failedCount emails couldn't be read or classified; the last-sync time
+ * stays before them, so the next sync picks them up again.
  */
-export async function syncFromInbox(settings, model) {
-  const tracker = await loadTracker(settings);
-  const nameCol = tracker.headers.findIndex((h) => /name|company/i.test(h));
-  if (nameCol < 0) throw new Error("Tracker sheet needs a Name/Company column.");
+export async function syncFromInbox(settings, model, onProgress = () => {}) {
+  requireNameColumn(await loadTracker(settings)); // fail early, before reading any email
 
-  const since = await lastSyncRun();
-  const emails = await findCandidateEmails(settings, since || Date.now() - DEFAULT_LOOKBACK_DAYS * 86_400_000);
+  const startedAt = Date.now();
+  const since = (await lastSyncRun()) || startedAt - DEFAULT_LOOKBACK_DAYS * 86_400_000;
+  const ids = await findCandidateIds(settings, since - OVERLAP_MS);
   const verdicts = await loadVerdicts();
-  const fresh = emails.filter((e) => !verdicts[e.id]);
+  const todo = ids.filter((id) => !verdicts[id]?.handled);
 
-  const classified = await mapLimit(fresh, MAX_PARALLEL, async (email) => {
+  const emails = [];
+  let retryFrom = Infinity; // when the oldest email we couldn't process arrived
+  let failedCount = 0;
+  let failuresInARow = 0;
+  let lastError = null;
+  let done = 0;
+  await mapLimit(todo, MAX_PARALLEL, async (id) => {
+    let email = null;
     try {
-      return { email, verdict: await classifyEmail(model, email) };
-    } catch {
-      return { email, verdict: null };
+      // Many failures in a row means something is down or out of quota: leave the rest for next time.
+      if (failuresInARow >= MAX_FAILURES_IN_A_ROW) throw lastError;
+      email = await readEmail(settings, id);
+      if (!verdicts[id]) {
+        verdicts[id] = await classifyEmail(model, email);
+        await saveVerdicts(verdicts); // as we go, so closing the panel doesn't waste Gemini calls
+      }
+      emails.push(email);
+      failuresInARow = 0;
+    } catch (err) {
+      if (findUserError(err)) throw err; // e.g. signed out: stop and show how to fix it
+      failedCount++;
+      failuresInARow++;
+      lastError = err;
+      retryFrom = Math.min(retryFrom, email?.receivedMs || since);
     }
+    onProgress(++done, todo.length);
   });
-  for (const { email, verdict } of classified) if (verdict) verdicts[email.id] = verdict;
-  await saveVerdicts(verdicts);
+  emails.sort((a, b) => a.receivedMs - b.receivedMs); // apply stages in the order they happened
 
+  // Reload the sheet: reading the emails can take minutes, and rows may have moved since.
+  const tracker = await loadTracker(settings);
+  const nameCol = requireNameColumn(tracker);
   const statusColors = await loadStatusColors(settings, tracker);
   const review = await loadReview();
   const reviewIds = new Set(review.map((r) => r.messageId));
   const changes = [];
 
-  for (const email of emails) {
-    const verdict = verdicts[email.id];
+  async function applyVerdict(email, verdict) {
     // Confirmations never change anything (blank/pending already represents that state), so
     // there's nothing for the user to act on — skip them entirely, not just when matched.
-    if (!verdict || !verdict.isJobRelated || verdict.category === "other" || verdict.category === "confirmation") continue;
-    if (reviewIds.has(email.id)) continue; // already flagged — don't re-flag until dismissed
+    if (!verdict.isJobRelated || verdict.category === "other" || verdict.category === "confirmation") return;
+    if (reviewIds.has(email.id)) return; // already flagged — don't re-flag until dismissed
 
     const flag = (reason) =>
       review.push({ messageId: email.id, subject: email.subject, from: email.from, date: email.date, company: verdict.company, category: verdict.category, reason });
 
-    if (verdict.confidence === "low" || !verdict.company) {
-      flag("Low confidence");
-      continue;
-    }
+    if (verdict.confidence === "low" || !verdict.company) return flag("Low confidence");
     const matches = tracker.rows.map((row, i) => ({ row, i })).filter(({ row }) => companiesMatch(row[nameCol], verdict.company));
-    if (matches.length === 0) {
-      flag("No matching row — possible new application");
-      continue;
-    }
-    if (matches.length > 1) {
-      flag(`${matches.length} rows match "${verdict.company}"`);
-      continue;
-    }
+    if (matches.length === 0) return flag("No matching row — possible new application");
+    if (matches.length > 1) return flag(`${matches.length} rows match "${verdict.company}"`);
 
     const { i } = matches[0];
     const prevKey = statusColors[i] ?? "pending";
-    if ((RANK[prevKey] ?? 0) >= 3) continue; // terminal (rejected/offer) — never overwritten
-    if (verdict.category === prevKey) continue; // already reflects this stage
+    if (RANK[prevKey] >= 3) return; // terminal (rejected/offer) — never overwritten
+    if (verdict.category === prevKey) return; // already reflects this stage
+    if (RANK[verdict.category] < RANK[prevKey]) return flag(`Row is already at "${LABEL[prevKey]}"`);
 
     await writeStatus(settings, tracker, i, verdict.category);
     statusColors[i] = verdict.category;
-    changes.push({ company: tracker.rows[i][nameCol], from: LABEL[prevKey] ?? prevKey, to: LABEL[verdict.category] });
+    changes.push({ company: tracker.rows[i][nameCol], from: LABEL[prevKey], to: LABEL[verdict.category] });
   }
 
-  await saveReview(review);
-  await chrome.storage.local.set({ [LAST_SYNC_KEY]: Date.now() });
+  try {
+    for (const email of emails) {
+      await applyVerdict(email, verdicts[email.id]);
+      verdicts[email.id].handled = true;
+    }
+  } finally {
+    // Even if a sheet write failed partway, remember what was already applied or flagged.
+    await saveReview(review);
+    await saveVerdicts(verdicts);
+  }
+  // Never move past an email that wasn't processed.
+  await chrome.storage.local.set({ [LAST_SYNC_KEY]: Math.min(startedAt, retryFrom) });
 
-  return { updatedCount: changes.length, changes, reviewCount: review.length };
+  return { updatedCount: changes.length, changes, reviewCount: review.length, failedCount, lastError };
+}
+
+function requireNameColumn(tracker) {
+  const nameCol = tracker.headers.findIndex((h) => /name|company/i.test(h));
+  if (nameCol < 0) throw new UserError("Your tracker sheet needs a Name or Company column.");
+  return nameCol;
 }

@@ -14,7 +14,3 @@ export async function updateBadge(settings, { emails, interactive = true } = {})
   await chrome.action.setBadgeText({ text: count ? String(count) : "" });
   return count;
 }
-
-export async function clearBadge() {
-  await chrome.action.setBadgeText({ text: "" });
-}
